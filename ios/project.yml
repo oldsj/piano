@@ -1,0 +1,55 @@
+# Generate Piano.xcodeproj with:  xcodegen generate   (run in ios/)
+# The generated project is gitignored; this file is the source of truth.
+name: Piano
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+configFiles:
+  Debug: Config/Piano.xcconfig
+  Release: Config/Piano.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    TARGETED_DEVICE_FAMILY: "2"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+
+packages:
+  PitchKit:
+    path: PitchKit
+
+targets:
+  PitchLab:
+    type: application
+    platform: iOS
+    sources:
+      - PitchLab
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PITCHLAB_BUNDLE_ID)
+        PRODUCT_NAME: PitchLab
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    dependencies:
+      - package: PitchKit
+        product: PitchKit
+    info:
+      path: PitchLab/Info.plist
+      properties:
+        CFBundleDisplayName: PitchLab
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+        NSMicrophoneUsageDescription: PitchLab listens to a keyboard through the microphone. The sound is analysed on this iPad and saved only when you record a take; nothing is uploaded.
+        # Recordings can also be copied off over a cable from the Files app or Finder.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
