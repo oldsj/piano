@@ -1,0 +1,15 @@
+# Changes here will be overwritten by Copier; do not edit by hand. `copier update` reads it.
+_commit: de73f47
+_src_path: gh:oldsj/template-webapp
+description: Piano learning app for iPad that listens to an acoustic keyboard
+gateway_name: gateway
+gateway_namespace: gateway
+hostname: piano.example.com
+mcp: false
+oidc: true
+owner: oldsj
+project_name: piano
+registry: ghcr.io/oldsj
+route: true
+stats: false
+visibility: public

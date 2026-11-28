@@ -1,0 +1,37 @@
+{{- /*
+`app backup`: one file of the install's data, encrypted with this install's own key, written to
+a volume, on a schedule. As database role backup, which reads and changes nothing. It makes one
+attempt per run and never overlaps itself; the app deletes the files beyond backup.keep.
+*/}}
+{{- $b := .Values.backup }}
+{{- if $b.enabled }}
+{{- if .Values.networkPolicy.enabled }}
+{{ include "app.jobNetworkPolicy" (dict "root" $ "name" "backup") }}
+---
+{{- else }}
+{{- fail "backup.enabled needs networkPolicy.enabled: every job runs inside a NetworkPolicy" }}
+{{- end }}
+{{- $keySecret := required "backup.keySecret.name is required with backup.enabled: the Secret holding this install's backup key" $b.keySecret.name }}
+{{- $claim := required "backup.existingClaim is required with backup.enabled: the PersistentVolumeClaim backups are written to" $b.existingClaim }}
+{{- $env := printf "%s\n- name: BACKUP_KEY\n  valueFrom:\n    secretKeyRef:\n      name: %s\n      key: %s\n- name: BACKUP_DIR\n  value: /backups\n- name: BACKUP_KEEP\n  value: %s" (include "app.roleDatabaseEnv" (dict "root" $ "role" "backup" "env" "DATABASE_URL")) ($keySecret | quote) ($b.keySecret.key | quote) ($b.keep | toString | quote) }}
+{{- $mounts := "- name: backups\n  mountPath: /backups" }}
+{{- $volumes := printf "- name: backups\n  persistentVolumeClaim:\n    claimName: %s" ($claim | quote) }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-backup" (include "app.fullname" .) }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $b.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ $b.activeDeadlineSeconds }}
+      template:
+        {{- include "app.jobPod" (dict "root" $ "name" "backup" "args" (list "backup") "env" $env "resources" $b.resources "volumeMounts" $mounts "volumes" $volumes) | nindent 8 }}
+{{- end }}

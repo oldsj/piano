@@ -1,0 +1,14 @@
+# The backup job on: its role, its key and its volume.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+auth:
+  mode: none
+database:
+  roles:
+    reader: { roleSecret: app-db-reader }
+    writer: { roleSecret: app-db-writer }
+    backup: { roleSecret: app-db-backup }
+backup:
+  enabled: true
+  keySecret: { name: app-backup-key }
+  existingClaim: app-backups

@@ -1,0 +1,23 @@
+# No CNPG: an existing database Secret, CA and peers. Behind a sign-in proxy.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+auth:
+  mode: proxy
+  allowedSubjects: [ada, bo]
+  proxy:
+    header: X-Forwarded-User
+    cidrs: [10.244.7.0/24]
+database:
+  cnpg:
+    enabled: false
+  existingSecret: app-database
+  urlKey: DATABASE_URL
+  caSecret: postgres-ca
+  roles:
+    reader: { existingSecret: app-database-reader, urlKey: DATABASE_URL }
+    writer: { existingSecret: app-database-writer, urlKey: DATABASE_URL }
+networkPolicy:
+  databaseTo:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: databases

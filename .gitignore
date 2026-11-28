@@ -1,0 +1,19 @@
+/bin/
+/.tools/
+/tmp/
+.env
+*.local
+.DS_Store
+coverage.out
+
+# iPad app: generated project, build output, signing values
+/ios/*.xcodeproj/
+/ios/build/
+/ios/Config/Local.xcconfig
+xcuserdata/
+DerivedData/
+# Keyboard recordings for tuning pitch detection never go in Git
+/recordings/
+*.caf
+*.m4a
+*.wav

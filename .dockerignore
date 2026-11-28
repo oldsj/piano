@@ -1,0 +1,12 @@
+**/node_modules
+web/dist
+web/design/dist
+web/design/.preview-build
+bin
+.tools
+.git
+.env
+*.local
+web/playwright-report
+web/test-results
+charts

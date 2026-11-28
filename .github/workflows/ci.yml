@@ -1,0 +1,284 @@
+name: CI
+
+# Two jobs for a pull request, side by side, and a budget: the whole run in about five minutes.
+# A self-hosted runner set that gives one runner at a time makes every extra job one more wait.
+#   checks   what needs the internet and no database: generated code, lint, web unit tests, the
+#            vulnerability and secret scans, the chart and its policy tests.
+#   test     go test -race on Postgres, as a container job with a service.
+# And two that most runs do not have:
+#   browser  the design system's checks and the Playwright e2e, in Playwright's image; only with
+#            the repository variable E2E=true, once the app has users and a settled UI.
+#   image    the multi-arch image, on main only, after the others.
+# Before adding a job or a slow step, look at what the run takes now (the job timings on the run's
+# page) and keep it inside the budget: move long work to a manual or scheduled target instead.
+# Together they run every `make audit` target (TestCIRunsEveryAuditTarget in internal/audit), and
+# each step is a make target, so it runs the same locally: `make ci`, or `make audit`.
+#
+# Runners: GitHub-hosted by default. Three optional repository variables pick self-hosted runner
+# scale sets (Actions Runner Controller) instead, for private repositories only; unset, each job
+# uses a GitHub-hosted runner.
+#   RUNNER        a sandboxed runner, no Docker daemon, no sudo: jobs that need no container.
+#   RUNNER_PODS   the same, in Kubernetes container mode: a job's `container:` and `services:`
+#                 become one pod (non-root, read-only root filesystem, writable /tmp), so Postgres
+#                 is on localhost. The test and browser jobs use it.
+#   BUILD_RUNNER  a runner that may reach the cluster's buildkitd: the image is built there through
+#                 buildx's remote driver, with no Docker daemon anywhere. Main only.
+#
+# PUBLIC REPOSITORIES: never on self-hosted runners (a fork's pull request would run code on your
+# machines). Before making a private repository public, delete RUNNER, RUNNER_PODS and BUILD_RUNNER
+# (`gh variable delete`) so every job falls back to GitHub-hosted runners, and remove its runner
+# scale sets.
+
+on:
+  # Every commit on main gets every check: no path filter here.
+  push:
+    branches: [main]
+  # A pull request that changes only prose runs nothing. No check reads these files; SECURITY.md
+  # is read by internal/audit, so it stays in.
+  pull_request:
+    paths:
+      - "**"
+      - "!README.md"
+      - "!AGENTS.md"
+      - "!CLAUDE.md"
+      - "!LICENSE"
+      - "!docs/**"
+      - "!web/design/README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CI: "true"
+
+jobs:
+  checks:
+    name: Checks (generated code, lint, web tests, scans, chart)
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the secret scan reads the history; the chart check compares with the base
+      # No Go module or build cache: restoring them (several gigabytes, mostly the tools') took
+      # three minutes on an in-cluster runner, more than everything else in this job together.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # What is cached instead: the seven tool binaries `make` builds from tools/go.mod into
+      # .tools/ (see the Makefile). A new key, after a tool update, builds them once (about three
+      # minutes); every run after that restores them in seconds.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/go.mod', 'tools/go.sum') }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Install checksum-verified Helm and kubeconform
+        run: |
+          tools_dir=$(mktemp -d)
+          bash scripts/install-chart-tools.sh "$tools_dir"
+          echo "$tools_dir" >> "$GITHUB_PATH"
+      - run: pnpm --dir web install --frozen-lockfile
+      # Every check runs even when an earlier one failed, so one run reports all that is broken.
+      - run: make gen-check
+      - if: ${{ !cancelled() }}
+        run: make lint
+      # The web unit tests need no database, so they run here rather than in the Go test pod.
+      - if: ${{ !cancelled() }}
+        run: make test-web
+      # govulncheck, pnpm audit and osv-scanner; the Go tools are pinned in tools/go.mod.
+      - if: ${{ !cancelled() }}
+        run: make security
+      # gitleaks over the commits of this change and of main before it. `make audit` reads every
+      # branch; here another branch's finding would fail every run but its own.
+      - if: ${{ !cancelled() }}
+        run: make secrets SECRETS_REFS=HEAD
+      - if: ${{ !cancelled() }}
+        run: make chart
+        env:
+          CHART_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+      # The chart's security policy (internal/audit, TestChart*): the Go tests that need helm.
+      - if: ${{ !cancelled() }}
+        run: make chart-policy
+
+  test:
+    name: Tests (Go -race on Postgres)
+    runs-on: ${{ vars.RUNNER_PODS || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    # The Dockerfile's build image, so tests and the binary use one toolchain.
+    container:
+      image: golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9
+    # compose.yaml's image and credentials. The data directory is under /tmp because the pod runs
+    # as a user the image doesn't know.
+    services:
+      postgres:
+        image: postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app-dev-only
+          POSTGRES_DB: app
+          PGDATA: /tmp/pgdata
+    env:
+      # One pod in-cluster, so localhost; on a GitHub-hosted runner the service's name.
+      PG_HOST: ${{ vars.RUNNER_PODS && 'localhost' || 'postgres' }}
+      TEST_DATABASE_URL: postgres://app:app-dev-only@${{ vars.RUNNER_PODS && 'localhost' || 'postgres' }}:5432/app?sslmode=disable
+      # The image's own caches are root's, and the root filesystem is read-only in-cluster.
+      GOCACHE: /tmp/go-build
+      GOMODCACHE: /tmp/go-mod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait for PostgreSQL
+        run: |
+          for _ in $(seq 60); do
+            if (exec 3<>"/dev/tcp/$PG_HOST/5432") 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "PostgreSQL did not start listening on $PG_HOST:5432" >&2
+          exit 1
+        shell: bash
+      # Every Go test but the chart's policy (TestChart*), which needs helm: this pod has none and
+      # no route to fetch it. Those run, with CI=true so they cannot skip, as `make chart-policy`
+      # in the checks job, which has helm.
+      # DB_UP= skips the Compose Postgres: the service above is the database.
+      - run: make test-go DB_UP= GO_TEST_FLAGS=-skip=^TestChart
+
+  # Off until the app has real users and a settled UI: while pages change every week, tests that
+  # pin the UI mostly break on intended changes, and a new app's run stays at two jobs. Set the
+  # repository variable E2E=true to turn it on; from then on it gates the image like the other
+  # jobs. `make design` and `make e2e` run them locally either way.
+  browser:
+    name: Browser (design system, e2e)
+    if: vars.E2E == 'true'
+    runs-on: ${{ vars.RUNNER_PODS || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    # Playwright's image, matching web's @playwright/test: Chromium and its system libraries are in
+    # it, so no `playwright install --with-deps` (which needs root and apt).
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    services:
+      postgres:
+        image: postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app-dev-only
+          POSTGRES_DB: app_e2e
+          PGDATA: /tmp/pgdata
+    env:
+      PG_HOST: ${{ vars.RUNNER_PODS && 'localhost' || 'postgres' }}
+      E2E_DATABASE_URL: postgres://app:app-dev-only@${{ vars.RUNNER_PODS && 'localhost' || 'postgres' }}:5432/app_e2e?sslmode=disable
+      # The pod's user has no home in the image, and only /tmp is writable in-cluster.
+      HOME: /tmp/home
+      GOCACHE: /tmp/go-build
+      GOMODCACHE: /tmp/go-mod
+      npm_config_store_dir: /tmp/pnpm-store
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm --dir web install --frozen-lockfile
+      - name: Wait for PostgreSQL
+        run: |
+          for _ in $(seq 60); do
+            if (exec 3<>"/dev/tcp/$PG_HOST/5432") 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "PostgreSQL did not start listening on $PG_HOST:5432" >&2
+          exit 1
+        shell: bash
+      # `make e2e` without its Compose database reset (the service above is a fresh app_e2e), spelled
+      # out because Playwright's image has no make. Keep in step with the build and e2e targets.
+      - run: pnpm --dir web build
+      - run: CGO_ENABLED=0 go build -tags embedweb -trimpath -o bin/app ./cmd/app
+      - run: bin/app migrate
+        env:
+          DATABASE_URL: ${{ env.E2E_DATABASE_URL }}
+      - run: pnpm exec playwright test
+        working-directory: web
+        env:
+          DATABASE_URL: ${{ env.E2E_DATABASE_URL }}
+      # The design system: previews built, then tokens, @dsCard markers and axe in both themes.
+      # `make design` spelled out, because Playwright's image has no make.
+      - if: ${{ !cancelled() }}
+        run: pnpm --dir web build:design
+      - if: ${{ !cancelled() }}
+        run: pnpm --dir web check:design
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          retention-days: 7
+
+  image:
+    name: Image (amd64 + arm64)
+    needs: [checks, test, browser]
+    # Only main: buildkitd's API has no authentication, so a pull request's code never runs on a
+    # runner that can reach it. `make image` builds the same Dockerfile locally. The browser job may
+    # be skipped (E2E unset); any failed or cancelled need still blocks the image.
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !cancelled() && !contains(needs.*.result, 'failure')
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # In-cluster, buildx is only a client of buildkitd. One builder makes both platforms without
+      # emulation: the Dockerfile's build stages run on the builder's platform and cross-compile.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: ${{ vars.BUILD_RUNNER && 'remote' || 'docker-container' }}
+          endpoint: ${{ vars.BUILD_RUNNER && 'tcp://buildkitd.buildkit.svc.cluster.local:1234' || '' }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,format=long,prefix=
+            type=raw,value=main
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # SLSA provenance and an SPDX SBOM, attached to the image index in GHCR.
+          provenance: mode=max
+          sbom: true
+          # In-cluster, buildkitd keeps its own layer cache.
+          cache-from: ${{ !vars.BUILD_RUNNER && 'type=gha' || '' }}
+          cache-to: ${{ !vars.BUILD_RUNNER && 'type=gha,mode=max' || '' }}

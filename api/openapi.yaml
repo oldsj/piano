@@ -1,0 +1,372 @@
+openapi: 3.1.0
+info:
+  title: Template Webapp API
+  version: 0.2.0
+  description: |
+    The wire contract. The Go server types and handlers interface (internal/api) and the
+    TypeScript client (web/src/api/schema.gen.ts) are generated from this file: change it
+    first, then run `make gen`.
+
+    Who is calling is decided by the server's AUTH_MODE: a browser session after an OIDC login
+    (the `__Host-session` cookie: HttpOnly, Secure, SameSite=Lax), the header a sign-in proxy
+    sets, or nobody (`none`: anyone who can reach the server reads, nobody writes). In every mode
+    a machine may send a bearer token made with `app token create`, scoped read or write.
+
+    Every operation but a GET is a write: it needs a caller who may write (403 otherwise).
+    Cross-site state-changing requests are refused by Go's `http.CrossOriginProtection`, so the
+    client sends no CSRF token.
+servers:
+  - url: /api
+security:
+  - session: []
+  - token: []
+tags:
+  - name: auth
+    description: Who is calling, and signing out
+  - name: notes
+    description: The notes, shared by everyone who may use the app
+
+paths:
+  /me:
+    get:
+      operationId: getMe
+      summary: Who is calling, and how to sign in when nobody is
+      description: |
+        Never a 401: a caller who is not signed in gets `signedIn: false`, with `loginPath` when
+        the server has a sign-in page to send the browser to.
+      tags: [auth]
+      security: []
+      responses:
+        '200':
+          description: The caller
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /me/export:
+    get:
+      operationId: exportMyData
+      summary: Everything the app holds that the caller wrote
+      description: |
+        The caller's own data, as one document they can keep or take elsewhere. For a machine
+        token made for a person, that person's.
+      tags: [auth]
+      responses:
+        '200':
+          description: The caller's data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Export'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /me/data:
+    delete:
+      operationId: deleteMyData
+      summary: Delete everything the caller wrote
+      description: |
+        Deletes the caller's own data and ends their browser sessions. It cannot be undone. The
+        audit log keeps that rows were deleted and by whom, never what they held.
+      tags: [auth]
+      responses:
+        '200':
+          description: What was deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deleted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Sign out and end the browser session
+      tags: [auth]
+      security: []
+      responses:
+        '204':
+          description: Signed out (also when there was no session)
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetSession'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /notes:
+    get:
+      operationId: listNotes
+      summary: List notes, newest first
+      tags: [notes]
+      responses:
+        '200':
+          description: Notes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Note'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createNote
+      summary: Create a note
+      tags: [notes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /notes/{noteId}:
+    parameters:
+      - name: noteId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateNote
+      summary: Replace a note's title and body
+      tags: [notes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteInput'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteNote
+      summary: Delete a note
+      tags: [notes]
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
+
+components:
+  securitySchemes:
+    # Any caller the server's AUTH_MODE accepts satisfies either scheme: the two names say what a
+    # client can send, and the server decides who the caller is (internal/auth).
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-session
+      description: A browser session (oidc), or the identity a sign-in proxy vouches for.
+    token:
+      type: http
+      scheme: bearer
+      description: A machine token from `app token create`.
+
+  headers:
+    SetSession:
+      description: Clears the __Host-session cookie
+      schema:
+        type: string
+
+  schemas:
+    Me:
+      type: object
+      required: [signedIn, write]
+      properties:
+        signedIn:
+          type: boolean
+        name:
+          type: string
+          description: The caller's name (an OIDC subject or email, the proxy's user, a token's name). Absent when not signed in.
+        kind:
+          type: string
+          enum: [session, proxy, token, none]
+          description: How the caller was identified. Absent when not signed in.
+        write:
+          type: boolean
+          description: Whether the caller may use the operations that change something.
+        loginPath:
+          type: string
+          description: Where to send the browser to sign in. Absent when the server has no sign-in page (proxy and none).
+          examples: [/auth/login]
+
+    Export:
+      type: object
+      required: [person, exportedAt, notes, truncated]
+      properties:
+        person:
+          type: string
+          description: Whose data this is, as rows name their owner.
+        exportedAt:
+          type: string
+          format: date-time
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Note'
+        truncated:
+          type: boolean
+          description: True when there was more than one export holds (10000 notes); ask the operator for the rest.
+
+    Deleted:
+      type: object
+      required: [notes]
+      properties:
+        notes:
+          type: integer
+          description: How many notes were deleted.
+
+    NoteInput:
+      type: object
+      additionalProperties: false
+      required: [title, body]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          maxLength: 20000
+
+    Note:
+      type: object
+      required: [id, owner, title, body, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner:
+          type: string
+          description: Who wrote it. A label, not an access control - everyone who may use the app sees every note.
+        title:
+          type: string
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+
+    ErrorDetail:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable, machine-readable, snake_case
+          examples: [not_found]
+        message:
+          type: string
+          description: Safe to show to the user; never contains internals
+
+  responses:
+    BadRequest:
+      description: The request does not match the contract
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Not signed in, or the token is unknown or revoked
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Not allowed - the caller may only read, or the request is a cross-origin unsafe one
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: No such resource
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limited; retry after the Retry-After header
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error:
+      description: Unexpected error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

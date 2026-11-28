@@ -1,0 +1,31 @@
+{{- /*
+`app migrate`: the migrations and the roles' grants, as the database owner, in its own Job. The
+server never holds the owner's credentials. A Helm hook: before every upgrade, so the schema is
+ready before new pods start; on install, after the chart's own CNPG Cluster exists (post-install),
+or before anything else with an external database (pre-install). Its NetworkPolicy is a hook
+too, created first (lower weight), since the hook runs before the release's own resources.
+*/}}
+{{- $hook := ternary "post-install,pre-upgrade" "pre-install,pre-upgrade" .Values.database.cnpg.enabled }}
+{{- $m := .Values.migrate }}
+{{- if .Values.networkPolicy.enabled }}
+{{ include "app.jobNetworkPolicy" (dict "root" $ "name" "migrate" "annotations" (dict "helm.sh/hook" $hook "helm.sh/hook-weight" "-10" "helm.sh/hook-delete-policy" "before-hook-creation")) }}
+---
+{{- end }}
+{{- $env := printf "- name: DATABASE_URL\n  valueFrom:\n    secretKeyRef:\n      name: %s\n      key: %s" (include "app.dbSecret" . | quote) (.Values.database.urlKey | quote) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-migrate" (include "app.fullname" .) }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: {{ $hook }}
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  # Retries: on install the database may still be starting. Migrate is idempotent.
+  backoffLimit: {{ $m.backoffLimit }}
+  activeDeadlineSeconds: {{ $m.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: 604800
+  template:
+    {{- include "app.jobPod" (dict "root" $ "name" "migrate" "args" (list "migrate") "env" $env "resources" $m.resources) | nindent 4 }}

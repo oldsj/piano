@@ -1,0 +1,36 @@
+# An example of the values file in the repository that deploys the app (GitOps), for one
+# cluster. CI renders the chart with it.
+fullnameOverride: piano
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+config:
+  trustedProxies: 10.244.0.0/16
+auth:
+  mode: oidc
+  oidc:
+    clientID: piano
+    # Holds oidc-issuer-url, oidc-redirect-url, oidc-client-secret and allowed-emails.
+    existingSecret: piano-oidc
+    allowedEmailsKey: allowed-emails
+    # The provider, here as pods in the cluster; an ipBlock for one outside it.
+    to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: identity
+database:
+  cnpg:
+    storage:
+      size: 10Gi
+      storageClass: standard
+  # kubernetes.io/basic-auth Secrets made next to these values (username: reader / writer).
+  roles:
+    reader: { roleSecret: piano-db-reader }
+    writer: { roleSecret: piano-db-writer }
+secrets:
+  existingSecret: piano-secrets
+  env:
+    - name: EXAMPLE_API_KEY
+      key: example-api-key
+route:
+  enabled: true
+  hostname: piano.example.com

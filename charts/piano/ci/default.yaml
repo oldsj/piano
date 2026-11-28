@@ -1,0 +1,10 @@
+# Chart defaults plus what has no default: an image digest, an auth mode and the Secrets with the
+# two database roles' passwords.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+auth:
+  mode: none
+database:
+  roles:
+    reader: { roleSecret: app-db-reader }
+    writer: { roleSecret: app-db-writer }

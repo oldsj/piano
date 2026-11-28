@@ -1,0 +1,169 @@
+{{- $ca := include "app.dbCASecret" . }}
+{{- $secret := include "app.secretName" . }}
+{{- $auth := .Values.auth }}
+{{- include "app.checkAuth" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "app.fullname" . }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "app.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "app.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if .Values.spread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: {{ .Values.spread.topologyKey | quote }}
+          whenUnsatisfiable: {{ .Values.spread.whenUnsatisfiable }}
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              {{- include "app.selectorLabels" . | nindent 14 }}
+          # Count only this rollout's pods, so a rolling update isn't blocked by the old ones.
+          matchLabelKeys:
+            - pod-template-hash
+      {{- end }}
+      containers:
+        - name: app
+          image: {{ printf "%s@%s" .Values.image.repository (required "image.digest is required" .Values.image.digest) | quote }}
+          imagePullPolicy: IfNotPresent
+          args: [serve]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: LISTEN_ADDR
+              value: ":8080"
+            - name: LOG_LEVEL
+              value: {{ .Values.config.logLevel | quote }}
+            - name: HTTP_ALLOWED_HOSTS
+              value: {{ include "app.allowedHosts" . | quote }}
+            {{- if .Values.mcp.enabled }}
+            - name: MCP_ENABLED
+              value: "true"
+            {{- end }}
+            # Who is calling: no default.
+            - name: AUTH_MODE
+              value: {{ $auth.mode | quote }}
+            {{- with $auth.allowedSubjects }}
+            - name: AUTH_ALLOWED_SUBJECTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $auth.sessionIdle }}
+            - name: AUTH_SESSION_IDLE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $auth.sessionMax }}
+            - name: AUTH_SESSION_MAX
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if eq $auth.mode "oidc" }}
+            - name: OIDC_CLIENT_ID
+              value: {{ $auth.oidc.clientID | quote }}
+            # The two URLs, the client secret and the allowed emails reach the pod only from the
+            # Secret: they say where the app is and who uses it.
+            - name: OIDC_ISSUER_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $auth.oidc.existingSecret | quote }}
+                  key: {{ $auth.oidc.issuerURLKey | quote }}
+            - name: OIDC_REDIRECT_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $auth.oidc.existingSecret | quote }}
+                  key: {{ $auth.oidc.redirectURLKey | quote }}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $auth.oidc.existingSecret | quote }}
+                  key: {{ $auth.oidc.clientSecretKey | quote }}
+            {{- with $auth.oidc.allowedEmailsKey }}
+            - name: AUTH_ALLOWED_EMAILS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $auth.oidc.existingSecret | quote }}
+                  key: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if eq $auth.mode "proxy" }}
+            - name: AUTH_PROXY_HEADER
+              value: {{ $auth.proxy.header | quote }}
+            - name: AUTH_PROXY_CIDRS
+              value: {{ join "," $auth.proxy.cidrs | quote }}
+            {{- end }}
+            {{- with .Values.config.trustedProxies }}
+            - name: TRUSTED_PROXIES
+              value: {{ . | quote }}
+            {{- end }}
+            # The server's two database roles. Never the owner's credentials: the migrate Job has
+            # those.
+            {{- include "app.roleDatabaseEnv" (dict "root" $ "role" "reader" "env" "READER_DATABASE_URL") | nindent 12 }}
+            {{- include "app.roleDatabaseEnv" (dict "root" $ "role" "writer" "env" "WRITER_DATABASE_URL") | nindent 12 }}
+            {{- include "app.databaseTLSEnv" . | nindent 12 }}
+            {{- range .Values.secrets.env }}
+            - name: {{ .name | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "secrets.existingSecret is required with secrets.env" $secret | quote }}
+                  key: {{ .key | quote }}
+            {{- end }}
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          {{- if $ca }}
+          volumeMounts:
+            - name: db-ca
+              mountPath: /etc/db-ca
+              readOnly: true
+          {{- end }}
+      {{- if $ca }}
+      volumes:
+        - name: db-ca
+          secret:
+            secretName: {{ $ca | quote }}
+            defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+      {{- end }}
