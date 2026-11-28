@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "id": "mary-had-a-little-lamb",
+  "title": "Mary Had a Little Lamb",
+  "tempo": 104,
+  "timeSignature": {
+    "beats": 4,
+    "beatUnit": 4
+  },
+  "notes": [
+    {
+      "pitch": 64,
+      "start": 0.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 1.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 60,
+      "start": 2.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 62,
+      "start": 3.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 64,
+      "start": 4.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 64,
+      "start": 5.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 64,
+      "start": 6.0,
+      "length": 2.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 8.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 62,
+      "start": 9.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 62,
+      "start": 10.0,
+      "length": 2.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 64,
+      "start": 12.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 67,
+      "start": 13.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 5
+    },
+    {
+      "pitch": 67,
+      "start": 14.0,
+      "length": 2.0,
+      "hand": "right",
+      "finger": 5
+    },
+    {
+      "pitch": 64,
+      "start": 16.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 17.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 60,
+      "start": 18.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 62,
+      "start": 19.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 64,
+      "start": 20.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 64,
+      "start": 21.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 64,
+      "start": 22.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 64,
+      "start": 23.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 24.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 62,
+      "start": 25.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 64,
+      "start": 26.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 27.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 60,
+      "start": 28.0,
+      "length": 4.0,
+      "hand": "right",
+      "finger": 1
+    }
+  ],
+  "phrases": [
+    {
+      "name": "Mary had a little lamb",
+      "start": 0,
+      "end": 8
+    },
+    {
+      "name": "Little lamb, little lamb",
+      "start": 8,
+      "end": 16
+    },
+    {
+      "name": "Its fleece was white",
+      "start": 16,
+      "end": 24
+    },
+    {
+      "name": "As snow",
+      "start": 24,
+      "end": 32
+    }
+  ]
+}

@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "id": "hot-cross-buns",
+  "title": "Hot Cross Buns",
+  "tempo": 96,
+  "timeSignature": {
+    "beats": 4,
+    "beatUnit": 4
+  },
+  "notes": [
+    {
+      "pitch": 64,
+      "start": 0.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 1.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 60,
+      "start": 2.0,
+      "length": 2.0,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 64,
+      "start": 4.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 5.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 60,
+      "start": 6.0,
+      "length": 2.0,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 60,
+      "start": 8.0,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 60,
+      "start": 8.5,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 60,
+      "start": 9.0,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 60,
+      "start": 9.5,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 62,
+      "start": 10.0,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 62,
+      "start": 10.5,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 62,
+      "start": 11.0,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 62,
+      "start": 11.5,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 64,
+      "start": 12.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 13.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 60,
+      "start": 14.0,
+      "length": 2.0,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 64,
+      "start": 16.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 17.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 60,
+      "start": 18.0,
+      "length": 2.0,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 64,
+      "start": 20.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 21.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 60,
+      "start": 22.0,
+      "length": 2.0,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 60,
+      "start": 24.0,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 60,
+      "start": 24.5,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 60,
+      "start": 25.0,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 60,
+      "start": 25.5,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 1
+    },
+    {
+      "pitch": 62,
+      "start": 26.0,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 62,
+      "start": 26.5,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 62,
+      "start": 27.0,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 62,
+      "start": 27.5,
+      "length": 0.5,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 64,
+      "start": 28.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 3
+    },
+    {
+      "pitch": 62,
+      "start": 29.0,
+      "length": 1.0,
+      "hand": "right",
+      "finger": 2
+    },
+    {
+      "pitch": 60,
+      "start": 30.0,
+      "length": 2.0,
+      "hand": "right",
+      "finger": 1
+    }
+  ],
+  "phrases": [
+    {
+      "name": "Hot cross buns",
+      "start": 0,
+      "end": 8
+    },
+    {
+      "name": "One a penny, two a penny",
+      "start": 8,
+      "end": 16
+    },
+    {
+      "name": "Hot cross buns, again",
+      "start": 16,
+      "end": 24
+    },
+    {
+      "name": "One a penny, again",
+      "start": 24,
+      "end": 32
+    }
+  ]
+}

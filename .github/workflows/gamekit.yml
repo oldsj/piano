@@ -1,0 +1,37 @@
+name: GameKit
+
+# The iPad game's logic and screens (ios/GameKit): songs, wait mode, the keyboard and lane,
+# players and the two worlds. A GitHub-hosted macOS runner, never self-hosted. Runs only when
+# something under ios/GameKit changes.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/GameKit/**"
+      - ".github/workflows/gamekit.yml"
+  pull_request:
+    paths:
+      - "ios/GameKit/**"
+      - ".github/workflows/gamekit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: GameKit (swift test)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Builds everything first (the library, the preview tool), then runs the tests.
+      - run: swift build --package-path ios/GameKit
+      - run: swift test --package-path ios/GameKit
