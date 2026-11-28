@@ -44,6 +44,8 @@ on:
       - "!LICENSE"
       - "!docs/**"
       - "!web/design/README.md"
+      # The iPad listening spike has its own workflow (ios.yml).
+      - "!ios/**"
   workflow_dispatch:
 
 permissions:

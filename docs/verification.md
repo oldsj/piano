@@ -84,3 +84,35 @@ Said plainly, so that nobody assumes otherwise:
 - **Restoring a backup at another schema version** is refused, not supported.
 - **Behaviour under load, or with the database slow or gone mid-request**, beyond the timeouts
   and the one 503 the tests drive.
+
+## The listening spike (`ios/`, Swift)
+
+The iPad listening spike is outside the Go audit above: `internal/audit` does not read Swift
+tests, so this is a plain list. `swift test` in `ios/PitchKit` runs it, and CI runs it on every
+change under `ios/` (`.github/workflows/ios.yml`).
+
+**Tested, on synthetic signals** (`Tests/PitchKitTests`, `Tests/PitchEvalTests`): every key of
+the profile (F2-F5), through a model of a small speaker (weak below 200 Hz), with the fundamental
+missing, with a thin voice (most energy in the second harmonic), with fast decay, and out of tune
+by 18 cents; wait mode accepts the right key and refuses its neighbours, a whole tone, a fifth and
+the octaves; two keys at once; room noise and speech-like noise under the key; silence, room noise
+alone and speech alone; the streaming path (every press found and named, the first answer about
+60 ms after the attack, the same answer whatever the block size); the recording guide stays on the
+keyboard; the evaluator lines up detections with the script, counts a missed press, and reports a
+wrong octave.
+
+**Known weaknesses, not hidden:**
+
+- **Synthetic is not real.** Nothing here says the detector hears a Remie. The recordings do; the
+  numbers in the code (`AnalysisConfig`, `OnsetConfig`) are first guesses to be tuned on them.
+- **Voiced speech can look like a key.** It is harmonic, steady over 140 ms and in range. In the
+  synthetic test, wait mode accepts a speech onset as the expected key for fewer than 8% of the
+  keys it could be waiting for, and any such onset is also reported as an "extra" press. If real family-room recordings show this matters, the attack's sharpness
+  (`Analysis.attackRiseDB`, measured but not yet used) joins the decision.
+- **Onsets in loud rooms.** With room noise 3 dB under the key every press in the synthetic test
+  is found; with it 3 dB over the key about half are. Nothing is said about real rooms until they
+  are recorded.
+- **The attack's position** is found to within a few milliseconds on a quiet room and to within
+  about 35 ms when a key is struck while another still rings.
+- **Not measured off the iPad**: the press-to-screen latency, which only the app can measure
+  (about 60 ms of the budget is the detector's wait for enough of the sound).

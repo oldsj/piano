@@ -17,3 +17,6 @@ DerivedData/
 *.caf
 *.m4a
 *.wav
+# Swift package build output
+.build/
+.swiftpm/

@@ -1,0 +1,3 @@
+// Copy to Local.xcconfig (gitignored) and fill in your own values.
+DEVELOPMENT_TEAM = YOURTEAMID
+PITCHLAB_BUNDLE_ID = com.yourdomain.piano.pitchlab
