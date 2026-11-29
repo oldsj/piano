@@ -153,7 +153,7 @@ A check is a test (file, then test names), a make target, or a linter in `.golan
 |---|---|
 | The image is distroless static, runs as uid 65532, and its final stage only copies a static binary | `internal/audit/repo_test.go` `TestDockerfile` |
 | Every base image, the development database image and the database cluster's image are pinned by digest | `internal/audit/repo_test.go` `TestDockerfile` `TestOtherImagesArePinned` |
-| GitHub Actions are pinned by commit SHA; workflow tokens are read-only unless a job asks for a named write scope; no `pull_request_target` | `internal/audit/repo_test.go` `TestWorkflows` |
+| GitHub Actions are pinned by commit SHA; workflow tokens are read-only unless a job asks for a named write scope (only `ios.yml`'s screenshot job may write `contents` and `pull-requests`); no `pull_request_target` | `internal/audit/repo_test.go` `TestWorkflows` |
 | No known vulnerability in code the binary reaches, or in any dependency including the build tools and the web app's lockfile | `make security` |
 | Generated code and `go.mod` match their sources | `make gen-check` |
 | CI runs the audit: every `make audit` target is a step of `.github/workflows/ci.yml` that runs for every push to main, with no path filter and no condition, and a failing step fails the run; the image is built on main only | `internal/audit/ci_test.go` `TestCIRunsEveryAuditTarget` |

@@ -60,6 +60,10 @@ jobs:
     name: PitchLab in the simulator (screenshots)
     runs-on: macos-latest
     timeout-minutes: 40
+    # Only this job may write: the screenshot branch and the PR comment. The workflow stays read-only.
+    permissions:
+      contents: write
+      pull-requests: write
     env:
       SIM_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-16GB
       SIM_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
@@ -139,3 +143,78 @@ jobs:
           path: ${{ runner.temp }}/screenshots
           if-no-files-found: error
           retention-days: 30
+      # The same images, inline: pushed to the `ci-screenshots` branch and shown in a sticky PR
+      # comment and the job summary. The blob URL with ?raw=true renders for signed-in viewers of
+      # a private repository as well as a public one (raw.githubusercontent.com does not).
+      # Skipped for a fork's pull request (no write token) and for Dependabot (read-only token).
+      - name: Publish the screenshots to the ci-screenshots branch
+        if: ${{ success() && (github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          short=${HEAD_SHA:0:7}
+          if [ -n "$PR_NUMBER" ]; then dir="pr-$PR_NUMBER/$short"; else dir="main/$short"; fi
+          shots="$RUNNER_TEMP/screenshots"
+          live=$(ls "$shots"/*01-live*.png | head -1)
+          record=$(ls "$shots"/*02-record*.png | head -1)
+
+          # A clone of the branch apart from the checkout; a lost push race is fetched and redone.
+          work=$(mktemp -d)
+          cd "$work"
+          git init -q
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          for attempt in 1 2 3 4 5; do
+            if git ls-remote --exit-code --heads origin ci-screenshots >/dev/null 2>&1; then
+              git fetch -q --depth=1 origin ci-screenshots
+              git checkout -q -B ci-screenshots FETCH_HEAD
+            else
+              git checkout -q --orphan ci-screenshots
+            fi
+            mkdir -p "$dir"
+            cp "$live" "$dir/01-live.png"
+            cp "$record" "$dir/02-record.png"
+            git add "$dir"
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "PitchLab screenshots for $dir" -m "Run: $RUN_URL"
+            if git push -q origin ci-screenshots; then pushed=1; break; fi
+            sleep $((attempt * 3))
+          done
+          [ "${pushed:-}" = 1 ] || { echo "::error::could not push to ci-screenshots"; exit 1; }
+
+          base="https://github.com/${REPO}/blob/ci-screenshots/${dir}"
+          {
+            echo "<!-- pitchlab-screenshots -->"
+            echo "### PitchLab in the iOS Simulator"
+            echo
+            echo "Head \`$short\` · [run]($RUN_URL) · \`${SIM_DEVICE_TYPE#com.apple.CoreSimulator.SimDeviceType.}\` on \`${SIM_RUNTIME#com.apple.CoreSimulator.SimRuntime.}\`"
+            echo
+            echo "**Live**"
+            echo
+            echo "![Live]($base/01-live.png?raw=true)"
+            echo
+            echo "**Record**"
+            echo
+            echo "![Record]($base/02-record.png?raw=true)"
+          } > "$RUNNER_TEMP/screenshots.md"
+          cat "$RUNNER_TEMP/screenshots.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "paths: $dir/01-live.png $dir/02-record.png"
+      - name: Comment the screenshots on the pull request
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # One sticky comment, found by its hidden marker and edited in place on every push.
+          id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pitchlab-screenshots -->"))) | .id' | head -1)
+          if [ -n "$id" ]; then
+            url=$(gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/screenshots.md" --jq .html_url)
+          else
+            url=$(gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/screenshots.md" --jq .html_url)
+          fi
+          echo "::notice title=screenshots comment::$url"
