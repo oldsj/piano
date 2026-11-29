@@ -62,6 +62,7 @@ jobs:
     timeout-minutes: 40
     env:
       SIM_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-16GB
+      SIM_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-0
       BUNDLE_ID: org.example.piano.pitchlab
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,12 +82,15 @@ jobs:
           # Surface what the image has as annotations (one line each), in case the pin is missing.
           note() { echo "::notice title=$1::$(printf '%s' "$2" | tr '\n' ';')"; }
           note runtimes "$(xcrun simctl list runtimes available)"
-          # The runtime is the newest iOS 26 one the image has; the log names it.
-          runtime=$(xcrun simctl list runtimes available -j |
-            jq -r '[.runtimes[] | select(.platform == "iOS" and (.version | startswith("26.")))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
-          note chosen "$SIM_DEVICE_TYPE on $runtime"
-          udid=$(xcrun simctl create "PitchLab CI" "$SIM_DEVICE_TYPE" "$runtime") || {
-            echo "::error::could not create $SIM_DEVICE_TYPE on $runtime"; exit 1; }
+          # The runtime is pinned. If the image no longer has it, fail and list what it has.
+          available=$(xcrun simctl list runtimes available -j | jq -r '.runtimes[].identifier')
+          if ! printf '%s\n' "$available" | grep -qxF "$SIM_RUNTIME"; then
+            echo "::error title=runtime missing::$SIM_RUNTIME is not on this image; available: $(printf '%s' "$available" | tr '\n' ' ')"
+            exit 1
+          fi
+          note chosen "$SIM_DEVICE_TYPE on $SIM_RUNTIME"
+          udid=$(xcrun simctl create "PitchLab CI" "$SIM_DEVICE_TYPE" "$SIM_RUNTIME") || {
+            echo "::error::could not create $SIM_DEVICE_TYPE on $SIM_RUNTIME"; exit 1; }
           echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
