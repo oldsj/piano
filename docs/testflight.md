@@ -21,7 +21,7 @@ the GitHub environment and are written to `ios/Config/Local.xcconfig` (gitignore
 4. **Environment and secrets.** From a checkout of oldsj/workflows run
    `scripts/ios-testflight-setup.sh oldsj/piano io.github.oldsj.piano.pitchlab`
    (`testflight-setup.sh` in short). It creates the `testflight` environment with you as the
-   required reviewer and `main` as the only allowed ref, sets `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+   required reviewer and `main` and `ios-v*` as the only allowed refs, sets `ASC_KEY_ID`, `ASC_ISSUER_ID`,
    `ASC_KEY_P8` and `APPLE_TEAM_ID` as secrets and `IOS_BUNDLE_ID` as a variable, and prints names
    only. It is safe to re-run.
 5. **Run it.** Run the workflow from `main`, approve the run, and wait for TestFlight to process
@@ -31,6 +31,10 @@ The build number is the run number. The version is `MARKETING_VERSION` in `ios/p
 
 ## Things to know
 
+- The bundle ID in `ios/Config/Piano.xcconfig` stays a placeholder (`org.example...`). The real one
+  comes from the `IOS_BUNDLE_ID` variable: the run writes it to `ios/Config/Local.xcconfig` as
+  `PITCHLAB_BUNDLE_ID = ...`, which `Piano.xcconfig` includes last, so it wins. The run also checks
+  the archive's bundle ID before uploading.
 - The workflow uses the reusable workflow's default runner label (`xcode-27`, a larger runner of
   the owner's account), as oldsj/mainloop does. If it is not available to this repository, set
   `runner:` (for example `macos-latest`) in the workflow. GitHub-hosted runners only.
