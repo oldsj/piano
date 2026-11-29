@@ -63,7 +63,6 @@ jobs:
     env:
       SIM_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-16GB
       SIM_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-0
-      BUNDLE_ID: org.example.piano.pitchlab
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,6 +76,19 @@ jobs:
           xcrun simctl list devices available
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Generate the project and read the app's bundle ID
+        working-directory: ios
+        run: |
+          xcodegen generate
+          # From the build, not typed here: the microphone grant must follow a changed ID.
+          bundle_id=$(xcodebuild -project Piano.xcodeproj -target PitchLab -configuration Debug \
+            -sdk iphonesimulator -showBuildSettings -json |
+            jq -r '.[0].buildSettings.PRODUCT_BUNDLE_IDENTIFIER')
+          case "$bundle_id" in
+            ""|null|*'$'*) echo "::error::could not read PitchLab's bundle ID (got '$bundle_id')"; exit 1 ;;
+          esac
+          echo "BUNDLE_ID=$bundle_id" >> "$GITHUB_ENV"
+          echo "::notice title=bundle id::$bundle_id"
       - name: Boot the pinned simulator and grant the microphone
         run: |
           # Surface what the image has as annotations (one line each), in case the pin is missing.
