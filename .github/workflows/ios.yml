@@ -79,7 +79,12 @@ jobs:
         run: brew install xcodegen
       - name: Boot the pinned simulator and grant the microphone
         run: |
-          udid=$(xcrun simctl create "PitchLab CI" "$SIM_DEVICE" "$SIM_RUNTIME")
+          # Surface what the image has as annotations, for when the pinned device is missing.
+          note() { echo "::notice title=$1::$(printf '%s' "$2" | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"; }
+          note runtimes "$(xcrun simctl list runtimes)"
+          note ipads "$(xcrun simctl list devicetypes | grep iPad)"
+          udid=$(xcrun simctl create "PitchLab CI" "$SIM_DEVICE" "$SIM_RUNTIME") || {
+            echo "::error::could not create $SIM_DEVICE on $SIM_RUNTIME"; exit 1; }
           echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
@@ -97,6 +102,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           mkdir -p "$RUNNER_TEMP/screenshots"
+          test -d "$RUNNER_TEMP/screenshots.xcresult" || { echo "::error::the test run left no .xcresult"; exit 1; }
           xcrun xcresulttool export attachments \
             --path "$RUNNER_TEMP/screenshots.xcresult" \
             --output-path "$RUNNER_TEMP/screenshots"
