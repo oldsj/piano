@@ -52,3 +52,66 @@ jobs:
           xcodebuild -project Piano.xcodeproj -scheme PitchLab \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build
+
+  # The evidence for an iOS change: PitchLab run in the simulator, a screenshot of each screen,
+  # uploaded as the `pitchlab-screenshots` artifact. An iOS-facing change counts as verified only
+  # with these screenshots from its CI run.
+  screenshots:
+    name: PitchLab in the simulator (screenshots)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      SIM_DEVICE: iPad Pro 13-inch (M5)
+      SIM_RUNTIME: iOS 26.0
+      BUNDLE_ID: org.example.piano.pitchlab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the newest Xcode
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$latest/Contents/Developer"
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcrun simctl list devices available
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Boot the pinned simulator and grant the microphone
+        run: |
+          udid=$(xcrun simctl create "PitchLab CI" "$SIM_DEVICE" "$SIM_RUNTIME")
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          # Granted up front so the screenshots show the app, not a permission prompt.
+          xcrun simctl privacy "$udid" grant microphone "$BUNDLE_ID"
+      - name: Run the screenshot test
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild test -project Piano.xcodeproj -scheme PitchLab \
+            -destination "id=$SIM_UDID" \
+            -resultBundlePath "$RUNNER_TEMP/screenshots.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Export the screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          xcrun xcresulttool export attachments \
+            --path "$RUNNER_TEMP/screenshots.xcresult" \
+            --output-path "$RUNNER_TEMP/screenshots"
+          # Name each file after its attachment ("01-live.png"), where the manifest allows.
+          manifest="$RUNNER_TEMP/screenshots/manifest.json"
+          jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "$manifest" |
+            while IFS=$'\t' read -r file name; do
+              mv "$RUNNER_TEMP/screenshots/$file" "$RUNNER_TEMP/screenshots/${name%%_*}.${file##*.}" || true
+            done || true
+          ls -l "$RUNNER_TEMP/screenshots"
+      - name: Upload the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pitchlab-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: error
+          retention-days: 30

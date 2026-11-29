@@ -53,3 +53,26 @@ targets:
         # Recordings can also be copied off over a cable from the Files app or Finder.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+
+  PitchLabUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - PitchLabUITests
+    dependencies:
+      - target: PitchLab
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PITCHLAB_BUNDLE_ID).uitests
+        GENERATE_INFOPLIST_FILE: YES
+
+# An explicit scheme so `xcodebuild test -scheme PitchLab` runs the screenshot test; building
+# the scheme works as before.
+schemes:
+  PitchLab:
+    build:
+      targets:
+        PitchLab: all
+    test:
+      targets:
+        - PitchLabUITests
