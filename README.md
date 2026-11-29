@@ -103,6 +103,7 @@ The optional parts of the template, as chosen when this project was generated
 | `mcp` | off | The MCP server for agents at `/mcp`: machine tokens only, each tool one call to the app's own API |
 | `oidc` | on | `AUTH_MODE=oidc`: the app is an OpenID Connect relying party (authorization code flow with PKCE, the ID token verified) and keeps its own sessions |
 | `stats` | off | `internal/stats`: figures computed in code over [gonum](https://www.gonum.org), seeded random streams, property and fuzz tests |
+| `ios` | off | `ios/`: an iPhone app, a SwiftUI shell that opens the web app, with a simulator build in CI and a TestFlight release workflow |
 
 `go.mod` is the same whichever options are on: `internal/optdeps` keeps the modules an option
 uses in it, so changing an option never conflicts there.
