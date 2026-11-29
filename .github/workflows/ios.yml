@@ -61,8 +61,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 40
     env:
-      SIM_DEVICE: iPad Pro 13-inch (M5)
-      SIM_RUNTIME: iOS 26.0
+      SIM_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-16GB
       BUNDLE_ID: org.example.piano.pitchlab
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,12 +78,15 @@ jobs:
         run: brew install xcodegen
       - name: Boot the pinned simulator and grant the microphone
         run: |
-          # Surface what the image has as annotations, for when the pinned device is missing.
-          note() { echo "::notice title=$1::$(printf '%s' "$2" | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"; }
-          note runtimes "$(xcrun simctl list runtimes)"
-          note ipads "$(xcrun simctl list devicetypes | grep iPad)"
-          udid=$(xcrun simctl create "PitchLab CI" "$SIM_DEVICE" "$SIM_RUNTIME") || {
-            echo "::error::could not create $SIM_DEVICE on $SIM_RUNTIME"; exit 1; }
+          # Surface what the image has as annotations (one line each), in case the pin is missing.
+          note() { echo "::notice title=$1::$(printf '%s' "$2" | tr '\n' ';')"; }
+          note runtimes "$(xcrun simctl list runtimes available)"
+          # The runtime is the newest iOS 26 one the image has; the log names it.
+          runtime=$(xcrun simctl list runtimes available -j |
+            jq -r '[.runtimes[] | select(.platform == "iOS" and (.version | startswith("26.")))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
+          note chosen "$SIM_DEVICE_TYPE on $runtime"
+          udid=$(xcrun simctl create "PitchLab CI" "$SIM_DEVICE_TYPE" "$runtime") || {
+            echo "::error::could not create $SIM_DEVICE_TYPE on $runtime"; exit 1; }
           echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
