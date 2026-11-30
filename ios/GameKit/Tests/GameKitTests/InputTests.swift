@@ -81,3 +81,23 @@ struct LayoutTests {
         #expect(NoteName.spoken(66) == "F sharp")
     }
 }
+
+@Suite("Combined input")
+struct CombinedInputTests {
+    @Test func hearsEveryInputAndTellsEachWhatIsExpected() async {
+        let a = ScriptedNoteInput(), b = ScriptedNoteInput(source: .microphone)
+        let both = CombinedNoteInput([a, b])
+        both.expect([60])
+        a.play(60)
+        b.play(62)
+        var got: [NoteEvent] = []
+        for await e in both.events {
+            got.append(e)
+            if got.count == 2 { break }
+        }
+        #expect(Set(got.map(\.note)) == [60, 62])
+        #expect(Set(got.map(\.source)) == [.touch, .microphone])
+        #expect(a.announcedExpectations == [[60]] && b.announcedExpectations == [[60]])
+        both.finish()
+    }
+}

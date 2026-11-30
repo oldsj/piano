@@ -1,88 +1,72 @@
+#if os(iOS)
 import AVFoundation
 import Foundation
 import PitchKit
-
-/// What the audio hardware gave us, for the screen.
-struct InputInfo: Sendable, Equatable {
-    var sampleRate: Double
-    var ioBufferMs: Double
-    var inputLatencyMs: Double
-    var tapFrames: Int
-    var route: String
-}
-
-/// A key press the listener has an answer for, with the host-clock times needed to measure how
-/// long it took to get here.
-struct LiveEvent: Sendable {
-    let event: ListenEvent
-    /// When the attack reached the microphone, in the host clock's seconds (the same clock as
-    /// `CACurrentMediaTime`).
-    let onsetHostSeconds: Double
-    /// When the listener had the answer.
-    let producedHostSeconds: Double
-}
-
-enum InputError: Error, LocalizedError {
-    case micDenied
-    case wrongSampleRate(Double)
-    case engine(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .micDenied:
-            return "Microphone access is off. Turn it on for PitchLab in Settings > Privacy & Security > Microphone."
-        case .wrongSampleRate(let rate):
-            return "The microphone runs at \(Int(rate)) Hz here. PitchKit needs 48 000 Hz, so recordings would not match the Mac tool. Unplug any headset or USB microphone and try again."
-        case .engine(let message):
-            return "The audio engine would not start: \(message)"
-        }
-    }
-}
 
 /// The microphone, as blocks of samples handed to a `StreamingListener`.
 ///
 /// Voice processing is off (Apple's echo and noise processing smears pitch) and the session is in
 /// measurement mode. Everything after the tap runs on one serial queue; nothing here touches the
 /// screen.
-final class AudioInput: @unchecked Sendable {
+public final class AudioInput: ListenSource, @unchecked Sendable {
     private let engine = AVAudioEngine()
-    private let queue = DispatchQueue(label: "pitchlab.audio", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "piano.audio", qos: .userInteractive)
 
     // Touched only on `queue`.
     private var listener: StreamingListener
     private var totalSamples = 0
     private var blocks: [(start: Int, host: UInt64)] = []
     private var writer: AVAudioFile?
-    private var onEvent: (@Sendable (LiveEvent) -> Void)?
-    private var onLevel: (@Sendable (Float) -> Void)?
+    private var observers: [UUID: (onEvent: @Sendable (LiveEvent) -> Void, onLevel: (@Sendable (Float) -> Void)?)] = [:]
+    private var users = 0
+    private var info: InputInfo?
     private var peakSinceLevel: Float = 0
     private var lastLevelAt: Double = 0
     private var started = false
     private let profile: KeyboardProfile
 
-    init(profile: KeyboardProfile) {
+    public init(profile: KeyboardProfile) {
         self.profile = profile
         listener = StreamingListener(profile: profile)
     }
 
+    // MARK: Observers
+
+    public func observe(
+        onEvent: @escaping @Sendable (LiveEvent) -> Void, onLevel: (@Sendable (Float) -> Void)? = nil
+    ) -> UUID {
+        let id = UUID()
+        queue.sync { observers[id] = (onEvent, onLevel) }
+        return id
+    }
+
+    public func stopObserving(_ id: UUID) {
+        queue.sync { _ = observers.removeValue(forKey: id) }
+    }
+
     // MARK: Start and stop
 
-    func start(
-        onEvent: @escaping @Sendable (LiveEvent) -> Void,
-        onLevel: @escaping @Sendable (Float) -> Void
-    ) async throws -> InputInfo {
+    /// Starts the microphone, or joins it if it is already running. Each `start()` needs a
+    /// `stop()`; the engine stops with the last one.
+    @MainActor
+    public func start() async throws -> InputInfo {
+        if let info, users > 0 {
+            users += 1
+            return info
+        }
         #if targetEnvironment(simulator)
         // The Simulator's audio server aborts the process when the engine touches the input.
-        throw InputError.engine("the Simulator has no usable microphone. Run PitchLab on an iPad.")
+        throw InputError.unavailable("Listening does not work in the Simulator. Use the on-screen keys here, or run Piano on an iPad.")
         #else
-        return try await startOnDevice(onEvent: onEvent, onLevel: onLevel)
+        let info = try await startOnDevice()
+        self.info = info
+        users = 1
+        return info
         #endif
     }
 
-    private func startOnDevice(
-        onEvent: @escaping @Sendable (LiveEvent) -> Void,
-        onLevel: @escaping @Sendable (Float) -> Void
-    ) async throws -> InputInfo {
+    @MainActor
+    private func startOnDevice() async throws -> InputInfo {
         guard await AVAudioApplication.requestRecordPermission() else { throw InputError.micDenied }
         let session = AVAudioSession.sharedInstance()
         do {
@@ -108,8 +92,6 @@ final class AudioInput: @unchecked Sendable {
         guard abs(format.sampleRate - 48_000) < 1 else { throw InputError.wrongSampleRate(format.sampleRate) }
 
         queue.sync {
-            self.onEvent = onEvent
-            self.onLevel = onLevel
             self.listener = StreamingListener(profile: profile)
             self.totalSamples = 0
             self.blocks = []
@@ -135,18 +117,21 @@ final class AudioInput: @unchecked Sendable {
             route: session.currentRoute.inputs.first?.portName ?? "unknown")
     }
 
-    func stop() {
-        guard started else { return }
+    @MainActor
+    public func stop() {
+        users = max(0, users - 1)
+        guard users == 0, started else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         started = false
+        info = nil
         queue.sync { writer = nil }
     }
 
     // MARK: Recording a take
 
     /// Starts saving everything the microphone hears, 16-bit mono at 48 kHz.
-    func beginRecording(to url: URL) throws {
+    public func beginRecording(to url: URL) throws {
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVSampleRateKey: 48_000,
@@ -161,7 +146,7 @@ final class AudioInput: @unchecked Sendable {
         queue.sync { writer = file }
     }
 
-    func endRecording() {
+    public func endRecording() {
         queue.sync { writer = nil }
     }
 
@@ -178,7 +163,7 @@ final class AudioInput: @unchecked Sendable {
         let now = AVAudioTime.seconds(forHostTime: mach_absolute_time())
         if now - lastLevelAt > 0.033 {
             let db = 20 * log10(max(peakSinceLevel, 1e-7))
-            onLevel?(db)
+            for o in observers.values { o.onLevel?(db) }
             peakSinceLevel = 0
             lastLevelAt = now
         }
@@ -195,7 +180,8 @@ final class AudioInput: @unchecked Sendable {
 
         for event in listener.push(block) {
             let onset = hostSeconds(ofSample: event.onsetSample) ?? now
-            onEvent?(LiveEvent(event: event, onsetHostSeconds: onset, producedHostSeconds: now))
+            let live = LiveEvent(event: event, onsetHostSeconds: onset, producedHostSeconds: now)
+            for o in observers.values { o.onEvent(live) }
         }
     }
 
@@ -204,3 +190,5 @@ final class AudioInput: @unchecked Sendable {
         return AVAudioTime.seconds(forHostTime: block.host) + Double(sample - block.start) / 48_000
     }
 }
+
+#endif

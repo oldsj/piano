@@ -10,3 +10,4 @@ bin
 web/playwright-report
 web/test-results
 charts
+ios

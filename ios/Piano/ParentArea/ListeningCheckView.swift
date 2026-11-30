@@ -1,8 +1,9 @@
+import GameKit
 import PitchKit
 import SwiftUI
 
-/// The live screen: what the iPad hears, as it hears it.
-struct LiveView: View {
+/// The listening check: what the iPad hears, as it hears it, and a check of the keyboard's range.
+struct ListeningCheckView: View {
     var model: ListenModel
 
     var body: some View {
@@ -10,33 +11,38 @@ struct LiveView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 KeyboardView(
-                    profile: model.profile,
-                    lit: lit,
-                    target: model.target,
-                    onTap: { model.target = $0; model.resetTargetResult() })
+                    layout: KeyboardLayout(range: model.profile.gameRange),
+                    highlights: highlights, showNoteNames: true, palette: WorldTheme.frostspire.keyboard,
+                    onPress: { model.target = $0; model.resetTargetResult() })
                 switch model.status {
                 case .failed(let message):
-                    Text(message).foregroundStyle(.red)
+                    Text(message).foregroundStyle(.orange)
                     Button("Try again") { Task { await model.start() } }
                 case .idle, .starting:
                     ProgressView("Starting the microphone")
                 case .running:
                     readout
-                    Text("Tap a key to set the note a game would be waiting for.")
+                    Text("Tap a key on the screen to set the note a game would be waiting for.")
                         .font(.footnote).foregroundStyle(.secondary)
                     waitMode
                     meters
+                    rangeCheck
                     inputInfo
                 }
             }
             .padding()
         }
+        .navigationTitle("Listening check")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var lit: [Int: Double] {
-        guard let l = model.lit else { return [:] }
-        var out = [l.note: Double(l.confidence)]
-        if let also = l.alsoHeard { out[also] = Double(l.confidence) * 0.6 }
+    private var highlights: [Int: KeyHighlight] {
+        var out: [Int: KeyHighlight] = [:]
+        if let t = model.target { out[t] = .target }
+        if let l = model.lit {
+            out[l.note] = .correct
+            if let also = l.alsoHeard { out[also] = .nudge }
+        }
         return out
     }
 
@@ -77,7 +83,7 @@ struct LiveView: View {
                 }
                 switch model.targetResult?.verdict {
                 case .accepted?: Text("Accepted").foregroundStyle(.green)
-                case .wrongNote(let heard)?: Text("Wrong key: heard \(Note.name(heard))").foregroundStyle(.orange)
+                case .wrongNote(let heard)?: Text("A different key: heard \(Note.name(heard))").foregroundStyle(.orange)
                 case .nothingHeard?: Text("Nothing heard").foregroundStyle(.secondary)
                 case nil: Text("Play it").foregroundStyle(.secondary)
                 }
@@ -101,6 +107,48 @@ struct LiveView: View {
         }
     }
 
+    /// Press the lowest and the highest key: the app says what it heard, and whether that is what
+    /// the profile says the key is. The lowest key's fundamental is faint on a small speaker, so
+    /// this supports the manual and the keyboard's own labels; it does not replace them.
+    private var rangeCheck: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Range check").font(.headline)
+            Text("The profile says the keyboard runs from \(Note.name(model.profile.lowestNote)) to \(Note.name(model.profile.highestNote)) (\(model.profile.noteCount) keys). That is a best guess until it is confirmed. Press the very lowest key, then the very highest.")
+                .font(.footnote).foregroundStyle(.secondary)
+            ForEach(RangeEnd.allCases, id: \.self) { end in
+                rangeRow(end)
+            }
+        }
+        .padding().background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func rangeRow(_ end: RangeEnd) -> some View {
+        let expected = end == .lowest ? model.profile.lowestNote : model.profile.highestNote
+        let heard = model.rangeHeard[end]
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Button(model.probe == end ? "Listening for the \(end.rawValue) key\u{2026}" : "Check the \(end.rawValue) key") {
+                    model.probe = end
+                }
+                .buttonStyle(.bordered)
+                if model.probe == end { Button("Done") { model.probe = nil }.buttonStyle(.borderless) }
+            }
+            if let heard {
+                if heard.note == expected {
+                    Label("Heard \(Note.name(heard.note)): matches the profile.", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    Label("Heard \(Note.name(heard.note)), the profile says \(Note.name(expected)). Check the manual or the keyboard; if the real key is \(Note.name(heard.note)), the range in KeyboardProfile.swift needs correcting.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                if let hz = heard.hz {
+                    Text("Pitch \(String(format: "%.1f", hz)) Hz (\(Note.name(expected)) is \(String(format: "%.1f", Note.frequency(expected))) Hz), confidence \(Int(heard.confidence * 100))%.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
     private var inputInfo: some View {
         Group {
             if let i = model.info {
@@ -120,7 +168,7 @@ struct LevelBar: View {
                 let fraction = CGFloat(max(0, min(1, (db + 80) / 80)))
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.gray.opacity(0.25))
-                    Capsule().fill(db > -3 ? Color.red : Color.accentColor)
+                    Capsule().fill(db > -3 ? Color.orange : Color.accentColor)
                         .frame(width: geo.size.width * fraction)
                 }
             }

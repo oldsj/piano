@@ -1,5 +1,6 @@
 # Generate Piano.xcodeproj with:  xcodegen generate   (run in ios/)
 # The generated project is gitignored; this file is the source of truth.
+# One app, Piano, for iPad. The game is GameKit, the listening is PitchKit, and PianoKit joins them.
 name: Piano
 options:
   deploymentTarget:
@@ -20,59 +21,67 @@ settings:
     SWIFT_EMIT_LOC_STRINGS: YES
 
 packages:
+  GameKit:
+    path: GameKit
   PitchKit:
     path: PitchKit
+  PianoKit:
+    path: PianoKit
 
 targets:
-  PitchLab:
+  Piano:
     type: application
     platform: iOS
     sources:
-      - PitchLab
+      - Piano
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(PITCHLAB_BUNDLE_ID)
-        PRODUCT_NAME: PitchLab
+        PRODUCT_BUNDLE_IDENTIFIER: $(PIANO_BUNDLE_ID)
+        PRODUCT_NAME: Piano
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
     dependencies:
+      - package: GameKit
+        product: GameKit
       - package: PitchKit
         product: PitchKit
+      - package: PianoKit
+        product: PianoKit
     info:
-      path: PitchLab/Info.plist
+      path: Piano/Info.plist
       properties:
-        CFBundleDisplayName: PitchLab
+        CFBundleDisplayName: Piano
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # A game for a landscape iPad on a stand: both landscape directions, full screen.
+        UIRequiresFullScreen: true
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
-        NSMicrophoneUsageDescription: PitchLab listens to a keyboard through the microphone. The sound is analysed on this iPad and saved only when you record a take; nothing is uploaded.
+        NSMicrophoneUsageDescription: Piano listens to your keyboard through the microphone to see which key you press. The sound is analysed on this iPad and saved only when a grown-up records a take; nothing is uploaded.
         # Recordings can also be copied off over a cable from the Files app or Finder.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
 
-  PitchLabUITests:
+  PianoUITests:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - PitchLabUITests
+      - PianoUITests
     dependencies:
-      - target: PitchLab
+      - target: Piano
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(PITCHLAB_BUNDLE_ID).uitests
+        PRODUCT_BUNDLE_IDENTIFIER: $(PIANO_BUNDLE_ID).uitests
         GENERATE_INFOPLIST_FILE: YES
 
-# An explicit scheme so `xcodebuild test -scheme PitchLab` runs the screenshot test; building
+# An explicit scheme so `xcodebuild test -scheme Piano` runs the screenshot test; building
 # the scheme works as before.
 schemes:
-  PitchLab:
+  Piano:
     build:
       targets:
-        PitchLab: all
+        Piano: all
     test:
       targets:
-        - PitchLabUITests
+        - PianoUITests

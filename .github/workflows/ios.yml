@@ -1,7 +1,8 @@
 name: iOS
 
-# The listening spike: PitchKit's tests and a build of the PitchLab test app for the simulator,
-# without signing. Only when something under ios/ changes (the Go and web checks are in ci.yml).
+# The iPad app and its packages: tests for GameKit (the game), PitchKit (the detector) and PianoKit
+# (the microphone bridge), then a build of Piano for the simulator without signing. Only when
+# something under ios/ changes (the Go and web checks are in ci.yml).
 # GitHub-hosted macOS only: never a self-hosted runner, and a fork's pull request gets a
 # read-only token and no secrets.
 
@@ -25,10 +26,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  pitchkit:
-    name: PitchKit tests, PitchLab build
+  ios:
+    name: Package tests, Piano build
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,24 +41,32 @@ jobs:
           sudo xcode-select -s "$latest/Contents/Developer"
           xcodebuild -version
           swift --version
+      - name: GameKit tests (songs, wait mode, keyboard, players), and the preview tool builds
+        working-directory: ios/GameKit
+        run: |
+          swift build
+          swift test
       - name: PitchKit tests (synthetic signals, the Mac tool's evaluation)
         working-directory: ios/PitchKit
         run: swift test
+      - name: PianoKit tests (the microphone bridge on synthetic keyboard sounds, the gate)
+        working-directory: ios/PianoKit
+        run: swift test
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Build PitchLab for the simulator, without signing
+      - name: Build Piano for the simulator, without signing
         working-directory: ios
         run: |
           xcodegen generate
-          xcodebuild -project Piano.xcodeproj -scheme PitchLab \
+          xcodebuild -project Piano.xcodeproj -scheme Piano \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build
 
-  # The evidence for an iOS change: PitchLab run in the simulator, a screenshot of each screen,
-  # uploaded as the `pitchlab-screenshots` artifact. An iOS-facing change counts as verified only
-  # with these screenshots from its CI run.
+  # The evidence for an iOS change: Piano run in the simulator, a screenshot of each screen,
+  # posted on the pull request and uploaded as the `piano-screenshots` artifact. An iOS-facing
+  # change counts as verified only with these screenshots from its CI run.
   screenshots:
-    name: PitchLab in the simulator (screenshots)
+    name: Piano in the simulator (screenshots)
     runs-on: macos-latest
     timeout-minutes: 40
     # Only this job may write: the screenshot branch and the PR comment. The workflow stays read-only.
@@ -85,11 +94,11 @@ jobs:
         run: |
           xcodegen generate
           # From the build, not typed here: the microphone grant must follow a changed ID.
-          bundle_id=$(xcodebuild -project Piano.xcodeproj -target PitchLab -configuration Debug \
+          bundle_id=$(xcodebuild -project Piano.xcodeproj -target Piano -configuration Debug \
             -sdk iphonesimulator -showBuildSettings -json |
             jq -r '.[0].buildSettings.PRODUCT_BUNDLE_IDENTIFIER')
           case "$bundle_id" in
-            ""|null|*'$'*) echo "::error::could not read PitchLab's bundle ID (got '$bundle_id')"; exit 1 ;;
+            ""|null|*'$'*) echo "::error::could not read Piano's bundle ID (got '$bundle_id')"; exit 1 ;;
           esac
           echo "BUNDLE_ID=$bundle_id" >> "$GITHUB_ENV"
           echo "::notice title=bundle id::$bundle_id"
@@ -105,7 +114,7 @@ jobs:
             exit 1
           fi
           note chosen "$SIM_DEVICE_TYPE on $SIM_RUNTIME"
-          udid=$(xcrun simctl create "PitchLab CI" "$SIM_DEVICE_TYPE" "$SIM_RUNTIME") || {
+          udid=$(xcrun simctl create "Piano CI" "$SIM_DEVICE_TYPE" "$SIM_RUNTIME") || {
             echo "::error::could not create $SIM_DEVICE_TYPE on $SIM_RUNTIME"; exit 1; }
           echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
@@ -116,7 +125,7 @@ jobs:
         working-directory: ios
         run: |
           xcodegen generate
-          xcodebuild test -project Piano.xcodeproj -scheme PitchLab \
+          xcodebuild test -project Piano.xcodeproj -scheme Piano \
             -destination "id=$SIM_UDID" \
             -resultBundlePath "$RUNNER_TEMP/screenshots.xcresult" \
             CODE_SIGNING_ALLOWED=NO
@@ -128,7 +137,7 @@ jobs:
           xcrun xcresulttool export attachments \
             --path "$RUNNER_TEMP/screenshots.xcresult" \
             --output-path "$RUNNER_TEMP/screenshots"
-          # Name each file after its attachment ("01-live.png"), where the manifest allows.
+          # Name each file after its attachment ("01-first-launch.png"), where the manifest allows.
           manifest="$RUNNER_TEMP/screenshots/manifest.json"
           jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "$manifest" |
             while IFS=$'\t' read -r file name; do
@@ -139,7 +148,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pitchlab-screenshots
+          name: piano-screenshots
           path: ${{ runner.temp }}/screenshots
           if-no-files-found: error
           retention-days: 30
@@ -159,8 +168,9 @@ jobs:
           short=${HEAD_SHA:0:7}
           if [ -n "$PR_NUMBER" ]; then dir="pr-$PR_NUMBER/$short"; else dir="main/$short"; fi
           shots="$RUNNER_TEMP/screenshots"
-          live=$(ls "$shots"/*01-live*.png | head -1)
-          record=$(ls "$shots"/*02-record*.png | head -1)
+          # The numbered ones: 01-first-launch.png and so on.
+          names=$(cd "$shots" && ls [0-9][0-9]-*.png)
+          [ -n "$names" ] || { echo "::error::the test left no numbered screenshots"; exit 1; }
 
           # A clone of the branch apart from the checkout; a lost push race is fetched and redone.
           work=$(mktemp -d)
@@ -175,11 +185,10 @@ jobs:
               git checkout -q --orphan ci-screenshots
             fi
             mkdir -p "$dir"
-            cp "$live" "$dir/01-live.png"
-            cp "$record" "$dir/02-record.png"
+            for n in $names; do cp "$shots/$n" "$dir/$n"; done
             git add "$dir"
             git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -q -m "PitchLab screenshots for $dir" -m "Run: $RUN_URL"
+              commit -q -m "Piano screenshots for $dir" -m "Run: $RUN_URL"
             if git push -q origin ci-screenshots; then pushed=1; break; fi
             sleep $((attempt * 3))
           done
@@ -187,21 +196,19 @@ jobs:
 
           base="https://github.com/${REPO}/blob/ci-screenshots/${dir}"
           {
-            echo "<!-- pitchlab-screenshots -->"
-            echo "### PitchLab in the iOS Simulator"
+            echo "<!-- piano-screenshots -->"
+            echo "### Piano in the iOS Simulator"
             echo
-            echo "Head \`$short\` · [run]($RUN_URL) · \`${SIM_DEVICE_TYPE#com.apple.CoreSimulator.SimDeviceType.}\` on \`${SIM_RUNTIME#com.apple.CoreSimulator.SimRuntime.}\`"
-            echo
-            echo "**Live**"
-            echo
-            echo "![Live]($base/01-live.png?raw=true)"
-            echo
-            echo "**Record**"
-            echo
-            echo "![Record]($base/02-record.png?raw=true)"
+            echo "Head \`$short\` · [run]($RUN_URL) · \`${SIM_DEVICE_TYPE#com.apple.CoreSimulator.SimDeviceType.}\` on \`${SIM_RUNTIME#com.apple.CoreSimulator.SimRuntime.}\` · landscape"
+            for n in $names; do
+              echo
+              echo "**${n%.png}**"
+              echo
+              echo "<img src=\"$base/$n?raw=true\" alt=\"${n%.png}\" width=\"640\">"
+            done
           } > "$RUNNER_TEMP/screenshots.md"
           cat "$RUNNER_TEMP/screenshots.md" >> "$GITHUB_STEP_SUMMARY"
-          echo "paths: $dir/01-live.png $dir/02-record.png"
+          echo "paths: $(for n in $names; do printf '%s/%s ' "$dir" "$n"; done)"
       - name: Comment the screenshots on the pull request
         if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
         env:
@@ -210,8 +217,10 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           # One sticky comment, found by its hidden marker and edited in place on every push.
+          # The first version of this comment was marked pitchlab-screenshots: it is taken over,
+          # not duplicated.
           id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pitchlab-screenshots -->"))) | .id' | head -1)
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | test("^<!-- (pitchlab|piano)-screenshots -->"))) | .id' | head -1)
           if [ -n "$id" ]; then
             url=$(gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/screenshots.md" --jq .html_url)
           else
