@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import XCTest
 
 /// Launches Piano once per screen and attaches a screenshot of each. CI exports the attachments
@@ -29,6 +30,8 @@ final class ScreenshotTests: XCTestCase {
     }
 
     func testScreens() throws {
+        // The app is landscape. The simulator's screen is still a portrait frame, so the capture
+        // comes back with the picture turned a quarter clockwise: `upright` turns it back.
         XCUIDevice.shared.orientation = .landscapeLeft
         for screen in Self.screens {
             let app = XCUIApplication()
@@ -36,7 +39,8 @@ final class ScreenshotTests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "\(screen.name): the app never came to the foreground")
             settle(seconds: screen.seconds)
-            let attachment = XCTAttachment(screenshot: app.screenshot())
+            let png = try XCTUnwrap(upright(XCUIScreen.main.screenshot().image).pngData(), "\(screen.name): no image")
+            let attachment = XCTAttachment(data: png, uniformTypeIdentifier: UTType.png.identifier)
             attachment.name = screen.name
             attachment.lifetime = .keepAlways
             add(attachment)
@@ -48,5 +52,19 @@ final class ScreenshotTests: XCTestCase {
         let pause = expectation(description: "settle")
         pause.isInverted = true
         wait(for: [pause], timeout: seconds)
+    }
+
+    /// The image turned a quarter counter-clockwise, at half the pixels: a PR comment shows it
+    /// about 640 wide, and the branch that holds the images should stay small.
+    private func upright(_ image: UIImage) -> UIImage {
+        let size = CGSize(width: image.size.height, height: image.size.width)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale / 2
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            context.cgContext.translateBy(x: 0, y: size.height)
+            context.cgContext.rotate(by: -.pi / 2)
+            image.draw(at: .zero)
+        }
     }
 }
