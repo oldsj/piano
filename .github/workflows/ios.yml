@@ -125,10 +125,16 @@ jobs:
         working-directory: ios
         run: |
           xcodegen generate
+          set -o pipefail
           xcodebuild test -project Piano.xcodeproj -scheme Piano \
             -destination "id=$SIM_UDID" \
             -resultBundlePath "$RUNNER_TEMP/screenshots.xcresult" \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" || {
+              # The first errors, as annotations: the log itself is long.
+              grep -E "error:|TEST FAILED|BUILD FAILED" "$RUNNER_TEMP/xcodebuild.log" | head -8 |
+                while IFS= read -r line; do echo "::error::${line:0:400}"; done
+              exit 1
+            }
       - name: Export the screenshots
         if: ${{ !cancelled() }}
         run: |

@@ -31,7 +31,7 @@ final class ScreenshotTests: XCTestCase {
 
     func testScreens() throws {
         // The app is landscape. The simulator's screen is still a portrait frame, so the capture
-        // comes back with the picture turned a quarter clockwise: `upright` turns it back.
+        // comes back with the picture turned a quarter clockwise: `uprightPNG` turns it back.
         XCUIDevice.shared.orientation = .landscapeLeft
         for screen in Self.screens {
             let app = XCUIApplication()
@@ -39,7 +39,7 @@ final class ScreenshotTests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "\(screen.name): the app never came to the foreground")
             settle(seconds: screen.seconds)
-            let png = try XCTUnwrap(upright(XCUIScreen.main.screenshot().image).pngData(), "\(screen.name): no image")
+            let png = try XCTUnwrap(uprightPNG(XCUIScreen.main.screenshot().image), "\(screen.name): no image")
             let attachment = XCTAttachment(data: png, uniformTypeIdentifier: UTType.png.identifier)
             attachment.name = screen.name
             attachment.lifetime = .keepAlways
@@ -54,17 +54,20 @@ final class ScreenshotTests: XCTestCase {
         wait(for: [pause], timeout: seconds)
     }
 
-    /// The image turned a quarter counter-clockwise, at half the pixels: a PR comment shows it
-    /// about 640 wide, and the branch that holds the images should stay small.
-    private func upright(_ image: UIImage) -> UIImage {
-        let size = CGSize(width: image.size.height, height: image.size.width)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = image.scale / 2
-        format.opaque = true
-        return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            context.cgContext.translateBy(x: 0, y: size.height)
-            context.cgContext.rotate(by: -.pi / 2)
-            image.draw(at: .zero)
-        }
+    /// The picture turned a quarter counter-clockwise, as a PNG at half the pixels: a PR comment
+    /// shows it about 640 wide, and the branch that holds the images should stay small.
+    private func uprightPNG(_ image: UIImage) -> Data? {
+        guard let source = image.cgImage else { return nil }
+        let width = source.width, height = source.height
+        guard let context = CGContext(
+            data: nil, width: height / 2, height: width / 2, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)
+        else { return nil }
+        context.interpolationQuality = .high
+        context.scaleBy(x: 0.5, y: 0.5)
+        context.translateBy(x: CGFloat(height), y: 0)
+        context.rotate(by: .pi / 2)
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage().flatMap { UIImage(cgImage: $0).pngData() }
     }
 }
