@@ -172,11 +172,19 @@ public struct TakeSidecar: Sendable, Codable, Equatable {
     public var presses: [ScriptedPress]
     /// Press-to-screen delays the app measured live, in milliseconds (one per key press).
     public var liveLatenciesMs: [Double]
+    /// The keys the profile had when the take was made. The parent can shift the profile by whole
+    /// octaves on the iPad, and the script's notes follow it, so the Mac tool needs to know.
+    /// Absent in older takes: the bundled profile's range.
+    public var lowestNote: Int?
+    public var highestNote: Int?
 
     public init(
         profileId: String, kind: TakeKind, room: Room, sampleRate: Double, voice: String,
-        distanceCm: Int?, presses: [ScriptedPress], liveLatenciesMs: [Double] = []
+        distanceCm: Int?, presses: [ScriptedPress], liveLatenciesMs: [Double] = [],
+        lowestNote: Int? = nil, highestNote: Int? = nil
     ) {
+        self.lowestNote = lowestNote
+        self.highestNote = highestNote
         self.profileId = profileId
         self.kind = kind
         self.room = room

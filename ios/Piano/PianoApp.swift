@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct PianoApp: App {
     @State private var app: AppModel
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         #if DEBUG
@@ -28,6 +29,14 @@ struct PianoApp: App {
                 #endif
             }
             .statusBarHidden()
+            .onChange(of: scenePhase) { _, phase in
+                // The microphone is not kept in the background; it comes back with the app.
+                switch phase {
+                case .active: Task { await app.audio.resume() }
+                case .background: app.audio.suspend()
+                default: break
+                }
+            }
             #if DEBUG
             .onAppear {
                 // A debug build on a simulator that starts in the wrong orientation: `-orientation

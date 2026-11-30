@@ -21,7 +21,7 @@ struct ListenAdapterTests {
     @Test func theRightKeyIsPassedOnAtTheFirstAnswerAndOnlyOnce() {
         var adapter = ListenAdapter()
         let events = listen([60])
-        var passed: [(note: Int, confidence: Float)] = []
+        var passed: [ListenAdapter.Heard] = []
         var firstStage: AnalysisStage?
         for e in events {
             let got = adapter.notes(for: e, expected: [60])
@@ -100,21 +100,39 @@ struct ListenAdapterTests {
 private final class FakeSource: ListenSource, @unchecked Sendable {
     private let lock = NSLock()
     private var observers: [UUID: @Sendable (LiveEvent) -> Void] = [:]
-    private(set) var starts = 0, stops = 0
+    private var stateObservers: [UUID: @Sendable (ListeningState) -> Void] = [:]
+    private(set) var starts = 0, stops = 0, restarts = 0
     var failure: InputError?
+    /// When set, `start()` waits for `release()` first, like a permission prompt.
+    var holdStart = false
+    private var waiting: CheckedContinuation<Void, Never>?
+    var state: ListeningState { .listening }
 
     func observe(onEvent: @escaping @Sendable (LiveEvent) -> Void, onLevel: (@Sendable (Float) -> Void)?) -> UUID {
         let id = UUID()
         lock.lock(); observers[id] = onEvent; lock.unlock()
         return id
     }
-    func stopObserving(_ id: UUID) { lock.lock(); observers[id] = nil; lock.unlock() }
+    func observeState(_ onState: @escaping @Sendable (ListeningState) -> Void) -> UUID {
+        let id = UUID()
+        lock.lock(); stateObservers[id] = onState; lock.unlock()
+        return id
+    }
+    func stopObserving(_ id: UUID) { lock.lock(); observers[id] = nil; stateObservers[id] = nil; lock.unlock() }
+    var observerCount: Int { lock.lock(); defer { lock.unlock() }; return observers.count + stateObservers.count }
     @MainActor func start() async throws -> InputInfo {
-        if let failure { throw failure }
         starts += 1
-        return InputInfo(sampleRate: 48_000, ioBufferMs: 5, inputLatencyMs: 2, tapFrames: 256, route: "test")
+        if holdStart { await withCheckedContinuation { waiting = $0 } }
+        if let failure { starts -= 1; throw failure }
+        return InputInfo(sampleRate: 48_000, ioBufferMs: 5, inputLatencyMs: 2, requestedFrames: 256, route: "test", path: "tap")
     }
     @MainActor func stop() { stops += 1 }
+    @MainActor func restart() async -> String? { restarts += 1; return nil }
+    @MainActor func release() { waiting?.resume(); waiting = nil }
+    func push(_ state: ListeningState) {
+        lock.lock(); let all = Array(stateObservers.values); lock.unlock()
+        for o in all { o(state) }
+    }
     func emit(_ events: [ListenEvent]) {
         lock.lock(); let all = Array(observers.values); lock.unlock()
         for e in events { for o in all { o(LiveEvent(event: e, onsetHostSeconds: Double(e.onsetSample) / 48_000, producedHostSeconds: 0)) } }

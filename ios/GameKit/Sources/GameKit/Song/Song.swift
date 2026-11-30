@@ -103,6 +103,21 @@ public struct Song: Sendable, Codable, Equatable, Identifiable {
         phrases = try c.decodeIfPresent([Phrase].self, forKey: .phrases) ?? []
     }
 
+    /// This song, moved by whole octaves to sit inside `range` (the nearest octave to where it is
+    /// written), or itself if it already does. Nil when the song is wider than the keyboard.
+    public func fitted(to range: KeyboardRange) -> Song? {
+        guard let span = pitchSpan else { return self }
+        if range.contains(span.lowerBound) && range.contains(span.upperBound) { return self }
+        // Octaves up (k > 0) or down (k < 0) that keep every note on the keys.
+        let lowest = Int((Double(range.lowest - span.lowerBound) / 12).rounded(.up))
+        let highest = Int((Double(range.highest - span.upperBound) / 12).rounded(.down))
+        guard lowest <= highest else { return nil }
+        let octaves = (lowest...highest).min { abs($0) < abs($1) }!
+        var moved = self
+        moved.notes = notes.map { var n = $0; n.pitch += 12 * octaves; return n }
+        return moved
+    }
+
     /// The beat the last note ends on.
     public var lengthInBeats: Double { notes.map(\.end).max() ?? 0 }
 

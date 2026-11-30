@@ -15,9 +15,9 @@ public struct KeyboardRange: Equatable, Hashable, Sendable, Codable {
     public func contains(_ note: Int) -> Bool { note >= lowest && note <= highest }
     public var keyCount: Int { highest - lowest + 1 }
 
-    /// F2 to F5, 37 keys: the first keyboard's probable range. It is not verified yet. This is
-    /// the one place the number is written; pass the range on, and change it here when it is
-    /// known.
+    /// F2 to F5, 37 keys: a default for previews and tests. The app does not use it: the keyboard
+    /// profile (`KeyboardProfile.gameRange` in PianoKit) says which keys there are, and the
+    /// parent can shift it by octaves on the device. Pass the range on; do not read this.
     public static let firstKeyboard = KeyboardRange(lowest: 41, highest: 77)
 }
 

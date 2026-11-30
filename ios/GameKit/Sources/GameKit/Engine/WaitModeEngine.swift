@@ -39,7 +39,8 @@ public struct WaitModeEngine: Sendable {
         case missed(note: Int, misses: Int, hint: Int?)
     }
 
-    /// A press this unsure is not counted either way.
+    /// A press from a source that does not vet its own notes, this unsure, is not counted either
+    /// way. A `vetted` note is counted at any confidence: its source has already applied a threshold.
     public static let defaultMinConfidence = 0.5
     /// Misses on one step before the hint comes up.
     public static let defaultHintAfter = 2
@@ -98,7 +99,7 @@ public struct WaitModeEngine: Sendable {
     }
 
     public mutating func handle(_ event: NoteEvent) -> Reaction {
-        guard !isFinished, event.confidence >= minConfidence else { return .ignored }
+        guard !isFinished, event.vetted || event.confidence >= minConfidence else { return .ignored }
         if let at = remaining.firstIndex(of: event.note) {
             remaining.remove(at: at)
             correctPresses += 1

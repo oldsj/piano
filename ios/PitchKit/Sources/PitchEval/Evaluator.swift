@@ -63,9 +63,16 @@ public struct RoomMetrics: Sendable {
     /// Open set: the key pressed alone was named correctly.
     public var openSet = Tally()
     public var perKey: [Int: KeyResult] = [:]
+    /// Wait mode: a different key was pressed (scripted wrong notes); did the game count a miss?
+    /// Ignoring a real wrong key is allowed (see `WaitRule`); this says how often it does.
+    public var scriptedWrongCaught = Tally()
     public var presses = 0
     public var missedOnsets = 0
+    /// Key presses found that the script does not have. Each is a chance for the game to count a
+    /// press twice (a note that rings and is heard again) or to hear a noise as a key.
     public var extraOnsets = 0
+
+    public var extraOnsetsPerPress: Double? { presses == 0 ? nil : Double(extraOnsets) / Double(presses) }
 
     public var derivedWrongTotal: Tally {
         var t = Tally()
@@ -116,9 +123,9 @@ public enum Evaluator {
 
     public static func evaluate(
         _ recordings: [Recording], profile: KeyboardProfile = .yamahaPSSE30,
-        config: AnalysisConfig = AnalysisConfig()
+        config: AnalysisConfig = AnalysisConfig(), rule: WaitRule = .standard
     ) -> Report {
-        var report = Report(profile: profile)
+        var report = Report(profile: recordings.first.map { Self.profile(for: $0.sidecar, base: profile) } ?? profile)
         for rec in recordings {
             var cfg = config
             if abs(rec.audio.sampleRate - Double(cfg.sampleRate)) > 1 {
@@ -127,14 +134,20 @@ public enum Evaluator {
                 continue
             }
             cfg.sampleRate = Float(rec.audio.sampleRate)
-            let events = StreamingListener.run(profile: profile, config: cfg, samples: rec.audio.samples)
-            evaluate(rec, events: events, profile: profile, into: &report)
+            let recProfile = Self.profile(for: rec.sidecar, base: profile)
+            if recProfile.lowestNote != report.profile.lowestNote {
+                report.warnings.append(
+                    "\(rec.name): made with keys \(Note.name(recProfile.lowestNote))-\(Note.name(recProfile.highestNote)), not \(Note.name(report.profile.lowestNote))-\(Note.name(report.profile.highestNote)): per-key numbers mix two octaves")
+            }
+            let events = StreamingListener.run(profile: recProfile, config: cfg, samples: rec.audio.samples)
+            evaluate(rec, events: events, profile: recProfile, rule: rule, into: &report)
         }
         return report
     }
 
     private static func evaluate(
-        _ rec: Recording, events: [ListenEvent], profile: KeyboardProfile, into report: inout Report
+        _ rec: Recording, events: [ListenEvent], profile: KeyboardProfile, rule: WaitRule,
+        into report: inout Report
     ) {
         let room = rec.sidecar.room
         var metrics = report.rooms[room] ?? RoomMetrics()
@@ -173,8 +186,10 @@ public enum Evaluator {
                 continue
             }
             let analysis = finals[eventIndex].analysis
-            let verdict = analysis.expected(press.expected).verdict
-            let accepted = verdict == .accepted
+            // What the game does with this answer: the same function the app calls.
+            let decisions = rule.decide(analysis, expected: [press.expected])
+            let accepted = Self.accepts(decisions, press.expected)
+            if press.isWrong { metrics.scriptedWrongCaught.add(decisions.contains { if case .wrong = $0 { true } else { false } }) }
             if press.isRight {
                 metrics.rightAccepted.add(accepted)
             } else if press.isWrong {
@@ -196,12 +211,24 @@ public enum Evaluator {
                     let other = played + delta
                     guard profile.contains(other), let kind = Confusion.of(distance: delta) else { continue }
                     metrics.derivedWrongAccepted[kind, default: Tally()].add(
-                        analysis.expected(other).verdict == .accepted)
+                        Self.accepts(rule.decide(analysis, expected: [other]), other))
                 }
             }
         }
         metrics.extraOnsets += finals.count - pairs.filter { $0.1 != nil }.count
         report.rooms[room] = metrics
+    }
+
+    /// The keys a take was made with: the sidecar's, else the profile's.
+    static func profile(for sidecar: TakeSidecar, base: KeyboardProfile) -> KeyboardProfile {
+        guard let low = sidecar.lowestNote, let high = sidecar.highestNote, low < high else { return base }
+        return KeyboardProfile(
+            id: base.id, displayName: base.displayName, lowestNote: low, highestNote: high,
+            recommendedVoice: base.recommendedVoice, stickerKeys: base.stickerKeys)
+    }
+
+    static func accepts(_ decisions: [WaitRule.Decision], _ note: Int) -> Bool {
+        decisions.contains { if case .accepted(let n, _) = $0 { n == note } else { false } }
     }
 
     /// Lines the key presses found up with the script, allowing missed and extra presses: the

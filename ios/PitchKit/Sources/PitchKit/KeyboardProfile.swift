@@ -37,10 +37,14 @@ public struct KeyboardProfile: Sendable, Hashable, Codable, Identifiable {
 
     /// Yamaha Remie PSS-E30: 37 mini keys, F to F, built-in speaker, no MIDI.
     ///
-    /// UNVERIFIED: the range F2-F5 (MIDI 41-77) is the plan's best guess. A parent will confirm
-    /// the lowest key on the keyboard itself (or in the manual) before this is relied on. If the
-    /// lowest key is not F2, change `lowestNote` and `highestNote` here and nothing else.
-    /// The voice name is also a placeholder: the spike's job is to find which voice is heard best.
+    /// UNVERIFIED, and octave naming is ambiguous. We number notes as MIDI with middle C = C4 =
+    /// 60, so F2 is 41 and the range below is F2-F5 (41-77). **Yamaha calls middle C "C3"**, so
+    /// the keyboard's own manual, if it names its lowest key "F1", means the same key as our F2;
+    /// and the real keyboard may sit an octave higher than this guess, F3-F6 (MIDI 53-89). Do not
+    /// trust the octave number printed in any manual: in the app's parent area, press the lowest
+    /// key in the listening check and it shows the pitch it actually heard, and one tap shifts this
+    /// profile by whole octaves (stored on the device, over this default).
+    /// The voice name is also a placeholder: the recordings will say which voice is heard best.
     public static let yamahaPSSE30 = KeyboardProfile(
         id: "yamaha-pss-e30",
         displayName: "Yamaha Remie PSS-E30",
@@ -82,3 +86,30 @@ import Darwin
 #elseif canImport(Glibc)
 import Glibc
 #endif
+
+extension KeyboardProfile {
+    /// The same keyboard a whole number of semitones higher or lower (an octave, in practice).
+    /// Everything is kept inside MIDI 0...127, so a shift that would leave it is refused (nil).
+    public func shifted(bySemitones shift: Int) -> KeyboardProfile? {
+        guard lowestNote + shift >= 0, highestNote + shift <= 127 else { return nil }
+        return KeyboardProfile(
+            id: id, displayName: displayName, lowestNote: lowestNote + shift,
+            highestNote: highestNote + shift, recommendedVoice: recommendedVoice,
+            stickerKeys: stickerKeys?.map { $0 + shift })
+    }
+
+    /// A profile with the same name and more keys either side, to ask "which octave is this
+    /// really?" of a sound the keyboard's own range may not contain. Not a keyboard: it is only
+    /// used for a wide search.
+    public func widened(byOctaves octaves: Int = 2) -> KeyboardProfile {
+        KeyboardProfile(
+            id: id + "-wide", displayName: displayName, lowestNote: max(24, lowestNote - 12 * octaves),
+            highestNote: min(108, highestNote + 12 * octaves), recommendedVoice: recommendedVoice)
+    }
+
+    /// The whole-octave shift (in semitones) that puts `lowestNote` nearest to a key that was
+    /// heard to be the keyboard's lowest. 0 when it is within half an octave of the profile's.
+    public func octaveShift(forLowestKeyHeard heard: Int) -> Int {
+        Int((Double(heard - lowestNote) / 12).rounded()) * 12
+    }
+}
