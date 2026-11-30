@@ -1,7 +1,8 @@
 name: iOS
 
-# The listening spike: PitchKit's tests and a build of the PitchLab test app for the simulator,
-# without signing. Only when something under ios/ changes (the Go and web checks are in ci.yml).
+# The iPad app and its packages: tests for GameKit (the game), PitchKit (the detector) and PianoKit
+# (the microphone bridge), then a build of Piano for the simulator without signing. Only when
+# something under ios/ changes (the Go and web checks are in ci.yml).
 # GitHub-hosted macOS only: never a self-hosted runner, and a fork's pull request gets a
 # read-only token and no secrets.
 
@@ -25,10 +26,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  pitchkit:
-    name: PitchKit tests, PitchLab build
+  ios:
+    name: Package tests, Piano build
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,15 +41,23 @@ jobs:
           sudo xcode-select -s "$latest/Contents/Developer"
           xcodebuild -version
           swift --version
+      - name: GameKit tests (songs, wait mode, keyboard, players), and the preview tool builds
+        working-directory: ios/GameKit
+        run: |
+          swift build
+          swift test
       - name: PitchKit tests (synthetic signals, the Mac tool's evaluation)
         working-directory: ios/PitchKit
         run: swift test
+      - name: PianoKit tests (the microphone bridge on synthetic keyboard sounds, the gate)
+        working-directory: ios/PianoKit
+        run: swift test
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Build PitchLab for the simulator, without signing
+      - name: Build Piano for the simulator, without signing
         working-directory: ios
         run: |
           xcodegen generate
-          xcodebuild -project Piano.xcodeproj -scheme PitchLab \
+          xcodebuild -project Piano.xcodeproj -scheme Piano \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build

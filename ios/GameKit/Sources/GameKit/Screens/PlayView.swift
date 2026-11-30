@@ -7,13 +7,15 @@ public struct PlayView: View {
     let layout: KeyboardLayout
     let stickers: [Int: StickerMark]
     let showNoteNames: Bool
+    /// A line about the input (for example, that listening is off), shown quietly under the title.
+    let notice: String?
     let onKeyPress: (Int) -> Void
     let onPlayAgain: () -> Void
     let onClose: () -> Void
 
     public init(
         session: WaitModeSession, world: WorldTheme, layout: KeyboardLayout,
-        stickers: [Int: StickerMark] = [:], showNoteNames: Bool = true,
+        stickers: [Int: StickerMark] = [:], showNoteNames: Bool = true, notice: String? = nil,
         onKeyPress: @escaping (Int) -> Void, onPlayAgain: @escaping () -> Void, onClose: @escaping () -> Void
     ) {
         self.session = session
@@ -21,6 +23,7 @@ public struct PlayView: View {
         self.layout = layout
         self.stickers = stickers
         self.showNoteNames = showNoteNames
+        self.notice = notice
         self.onKeyPress = onKeyPress
         self.onPlayAgain = onPlayAgain
         self.onClose = onClose
@@ -59,7 +62,7 @@ public struct PlayView: View {
             .buttonStyle(WorldButtonStyle(theme: world, prominent: false))
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.song.title).font(world.titleFont).foregroundStyle(world.text).lineLimit(1).minimumScaleFactor(0.6)
-                Text(phraseLabel).font(.footnote).foregroundStyle(world.secondaryText)
+                Text(notice ?? phraseLabel).font(.footnote).foregroundStyle(world.secondaryText)
             }
             Spacer()
             ProgressBar(fraction: Double(session.engine.stepIndex) / Double(max(session.engine.steps.count, 1)), world: world)

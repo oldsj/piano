@@ -8,15 +8,22 @@ public struct GameKitRootView: View {
     let range: KeyboardRange
     let proportions: KeyProportions
     let stickers: [Int: StickerMark]
+    let listening: (@MainActor () -> (any LiveNoteInput)?)?
+    let parentArea: ((_ close: @escaping () -> Void) -> AnyView)?
 
     @State private var playing: Song?
+    @State private var showingParentArea = false
     @State private var attempt = 0
     @State private var addingPlayer = false
 
     public init(
         store: PlayerStore, library: SongLibrary, range: KeyboardRange = .firstKeyboard,
-        proportions: KeyProportions = .mini, stickers: [Int: StickerMark] = [:]
+        proportions: KeyProportions = .mini, stickers: [Int: StickerMark] = [:],
+        listening: (@MainActor () -> (any LiveNoteInput)?)? = nil,
+        parentArea: ((_ close: @escaping () -> Void) -> AnyView)? = nil
     ) {
+        self.listening = listening
+        self.parentArea = parentArea
         self.store = store
         self.library = library
         self.range = range
@@ -30,7 +37,7 @@ public struct GameKitRootView: View {
                 if let song = playing {
                     PlayHost(
                         song: song, player: player, store: store, layout: KeyboardLayout(range: range, proportions: proportions),
-                        stickers: stickers, attempt: $attempt, onClose: { playing = nil })
+                        stickers: stickers, makeListening: listening, attempt: $attempt, onClose: { playing = nil })
                         .id("\(song.id)-\(attempt)")
                 } else {
                     home(player)
@@ -47,6 +54,9 @@ public struct GameKitRootView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .coverIfPossible(isPresented: $showingParentArea) {
+            parentArea?({ showingParentArea = false })
+        }
     }
 
     private func home(_ player: Player) -> some View {
@@ -54,7 +64,9 @@ public struct GameKitRootView: View {
         return ZStack {
             WorldBackdrop(player.world).ignoresSafeArea()
             VStack(spacing: 0) {
-                PlayerBar(store: store, player: player, theme: theme, onAdd: { addingPlayer = true })
+                PlayerBar(
+                    store: store, player: player, theme: theme, onAdd: { addingPlayer = true },
+                    onGrownUps: parentArea == nil ? nil : { showingParentArea = true })
                 SongListView(player: player, world: theme, songs: library.songs(in: player.world)) { song in
                     attempt = 0
                     playing = song
@@ -69,6 +81,7 @@ private struct PlayerBar: View {
     let player: Player
     let theme: WorldTheme
     let onAdd: () -> Void
+    let onGrownUps: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -101,6 +114,12 @@ private struct PlayerBar: View {
                     .background(Capsule().fill(theme.surface)).overlay(Capsule().stroke(theme.surfaceStroke.opacity(0.5)))
             }
             .menuStyle(.button).buttonStyle(.plain)
+            if let onGrownUps {
+                Button(action: onGrownUps) { Image(systemName: "lock.fill").padding(11) }
+                    .buttonStyle(.plain).foregroundStyle(theme.secondaryText)
+                    .background(Circle().fill(theme.surface)).overlay(Circle().stroke(theme.surfaceStroke.opacity(0.5)))
+                    .accessibilityLabel("For grown-ups")
+            }
         }
         .padding(.horizontal, 28).padding(.top, 14)
     }
@@ -113,11 +132,15 @@ private struct PlayHost: View {
     let store: PlayerStore
     let layout: KeyboardLayout
     let stickers: [Int: StickerMark]
+    let makeListening: (@MainActor () -> (any LiveNoteInput)?)?
     @Binding var attempt: Int
     let onClose: () -> Void
 
-    @State private var input = TouchNoteInput()
+    @State private var touch = TouchNoteInput()
+    @State private var listening: (any LiveNoteInput)?
+    @State private var combined: CombinedNoteInput?
     @State private var session: WaitModeSession?
+    @State private var listeningProblem: String?
 
     var body: some View {
         let theme = WorldTheme.theme(for: player.world)
@@ -125,8 +148,10 @@ private struct PlayHost: View {
             if let session {
                 PlayView(
                     session: session, world: theme, layout: layout, stickers: stickers,
-                    onKeyPress: { input.press($0) }, onPlayAgain: { attempt += 1 }, onClose: onClose)
+                    notice: listeningProblem,
+                    onKeyPress: { touch.press($0) }, onPlayAgain: { attempt += 1 }, onClose: onClose)
                     .task { await session.run() }
+                    .task { if let listening { listeningProblem = await listening.begin() } }
                     .onChange(of: session.phase) { _, phase in
                         if case .finished(let summary) = phase {
                             store.recordFinish(player: player.id, songID: song.id, stars: summary.stars)
@@ -136,7 +161,34 @@ private struct PlayHost: View {
                 Color.clear
             }
         }
-        .onAppear { session = WaitModeSession(song: song, input: input) }
-        .onDisappear { input.finish() }
+        .onAppear {
+            let input: any NoteInput
+            if let live = makeListening?() {
+                listening = live
+                let both = CombinedNoteInput([touch, live])
+                combined = both
+                input = both
+            } else {
+                input = touch
+            }
+            session = WaitModeSession(song: song, input: input)
+        }
+        .onDisappear {
+            listening?.end()
+            touch.finish()
+            combined?.finish()
+        }
+    }
+}
+
+private extension View {
+    /// A full-screen cover on iPad; a sheet on the Mac preview, which has no covers.
+    @ViewBuilder
+    func coverIfPossible<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
+        #if os(iOS)
+        fullScreenCover(isPresented: isPresented, content: content)
+        #else
+        sheet(isPresented: isPresented, content: content)
+        #endif
     }
 }

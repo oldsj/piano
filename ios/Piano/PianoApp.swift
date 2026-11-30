@@ -1,0 +1,56 @@
+import GameKit
+import SwiftUI
+
+@main
+struct PianoApp: App {
+    @State private var app: AppModel
+
+    init() {
+        #if DEBUG
+        // `-scene starforge-wait-mode-hint` and the like open one fixed screen, for screenshots.
+        _app = State(initialValue: AppModel(store: DebugScreens.requestedStore))
+        #else
+        _app = State(initialValue: AppModel())
+        #endif
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            Group {
+                #if DEBUG
+                if let screen = DebugScreens.requested(app: app) {
+                    screen
+                } else {
+                    RootView(app: app)
+                }
+                #else
+                RootView(app: app)
+                #endif
+            }
+            .statusBarHidden()
+            #if DEBUG
+            .onAppear {
+                // A debug build on a phone-shaped simulator: ask for landscape, as on the iPad.
+                for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
+                }
+            }
+            #endif
+        }
+    }
+}
+
+struct RootView: View {
+    @Bindable var app: AppModel
+
+    var body: some View {
+        if app.introSeen {
+            GameKitRootView(
+                store: app.store, library: app.library, range: app.profile.gameRange,
+                listening: { app.makeListening() },
+                parentArea: { close in AnyView(ParentAreaView(app: app, onClose: close)) })
+        } else {
+            IntroView(app: app)
+        }
+    }
+}

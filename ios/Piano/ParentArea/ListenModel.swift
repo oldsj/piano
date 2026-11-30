@@ -1,5 +1,6 @@
 import AVFoundation
 import Observation
+import PianoKit
 import PitchKit
 import SwiftUI
 
@@ -28,6 +29,20 @@ struct SavedTake: Equatable {
     var heard: Int
 }
 
+/// The two ends of the keyboard, for the range check.
+enum RangeEnd: String, CaseIterable {
+    case lowest, highest
+}
+
+/// What the range check heard for one end of the keyboard.
+struct RangeHeard: Equatable {
+    var note: Int
+    var hz: Float?
+    var confidence: Float
+}
+
+/// What the parent area knows about listening: the live view, the range check and the recording
+/// takes. It shares the microphone with the game (`AudioInput` counts who is using it).
 @MainActor
 @Observable
 final class ListenModel {
@@ -36,6 +51,10 @@ final class ListenModel {
         case starting
         case running
         case failed(String)
+
+        var isFailed: Bool {
+            if case .failed = self { true } else { false }
+        }
     }
 
     let profile = KeyboardProfile.yamahaPSSE30
@@ -62,13 +81,20 @@ final class ListenModel {
         didSet { UserDefaults.standard.set(distanceCm, forKey: "distanceCm") }
     }
 
+    /// The end of the keyboard the parent is asked to press now, and what was heard for each.
+    var probe: RangeEnd?
+    private(set) var rangeHeard: [RangeEnd: RangeHeard] = [:]
+
     private let input: AudioInput
     private let clock = FrameClock()
     private var clearTask: Task<Void, Never>?
+    private var observer: UUID?
+    /// False once the screen that wanted the microphone has gone, even if it was still starting.
+    private var wanted = false
 
-    init() {
+    init(input: AudioInput) {
         let profile = KeyboardProfile.yamahaPSSE30
-        input = AudioInput(profile: profile)
+        self.input = input
         scripts = RecordingGuide.takes(for: profile)
         voice = UserDefaults.standard.string(forKey: "voice") ?? profile.recommendedVoice
         let stored = UserDefaults.standard.integer(forKey: "distanceCm")
@@ -84,9 +110,17 @@ final class ListenModel {
         case .starting, .running: return
         }
         status = .starting
+        wanted = true
         do {
             let model = self
-            info = try await input.start(
+            let started = try await input.start()
+            guard wanted else {
+                input.stop()
+                status = .idle
+                return
+            }
+            info = started
+            observer = input.observe(
                 onEvent: { event in
                     DispatchQueue.main.async { MainActor.assumeIsolated { model.handle(event) } }
                 },
@@ -100,6 +134,13 @@ final class ListenModel {
     }
 
     func stop() {
+        wanted = false
+        guard status == .running else {
+            if status == .starting || status.isFailed { status = .idle }
+            return
+        }
+        if let observer { input.stopObserving(observer) }
+        observer = nil
         input.stop()
         status = .idle
     }
@@ -130,6 +171,9 @@ final class ListenModel {
             lit = nil
         }
         lastHeardAt = Date()
+        if let probe, event.stage == .final, let detection {
+            rangeHeard[probe] = RangeHeard(note: detection.note, hz: detection.estimatedHz, confidence: detection.confidence)
+        }
         if let target, event.stage == .final {
             targetResult = event.analysis.expected(target)
         }
@@ -143,6 +187,11 @@ final class ListenModel {
             guard !Task.isCancelled else { return }
             self?.lit = nil
         }
+    }
+
+    func forgetRangeCheck() {
+        probe = nil
+        rangeHeard = [:]
     }
 
     func resetTargetResult() { targetResult = nil }
