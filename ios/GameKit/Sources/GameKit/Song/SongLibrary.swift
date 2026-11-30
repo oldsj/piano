@@ -26,6 +26,12 @@ public struct SongLibrary: Sendable {
         return SongLibrary(songs: songs)
     }
 
+    /// Every song moved by whole octaves to sit on a keyboard with `range`, so the bundled songs
+    /// follow the keyboard profile wherever it puts them. A song that cannot fit is left out.
+    public func fitted(to range: KeyboardRange) -> SongLibrary {
+        SongLibrary(songs: songs.compactMap { $0.fitted(to: range) })
+    }
+
     /// The songs a player in `world` is offered: the shared ones and that world's own.
     public func songs(in world: WorldID) -> [Song] {
         songs.filter { $0.world == nil || $0.world == world }

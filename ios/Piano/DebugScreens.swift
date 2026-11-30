@@ -28,7 +28,7 @@ enum DebugScreens {
         case "intro": return AnyView(IntroView(app: app))
         case "gate": return AnyView(GateView(onPass: {}, onCancel: {}))
         case "parent": return AnyView(ParentAreaView(app: app, onClose: {}, startUnlocked: true))
-        case "listening": return AnyView(NavigationStack { ListeningCheckView(model: app.listen) }.task { await app.listen.start() })
+        case "listening": return AnyView(NavigationStack { ListeningCheckView(model: app.listen, app: app) }.task { await app.listen.start() })
         case "players": return AnyView(NavigationStack { PlayersAdminView(store: app.store) })
         case "recordings": return AnyView(NavigationStack { RecordingsView(model: app.listen) }.navigationDestination(for: ParentRoute.self) { _ in EmptyView() })
         default: return nil

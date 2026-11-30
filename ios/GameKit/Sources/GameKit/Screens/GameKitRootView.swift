@@ -146,6 +146,8 @@ private struct PlayHost: View {
     @State private var combined: CombinedNoteInput?
     @State private var session: WaitModeSession?
     @State private var listeningProblem: String?
+    @State private var listeningStatus: ListeningStatus?
+    @State private var holdingScreen = false
 
     var body: some View {
         let theme = WorldTheme.theme(for: player.world)
@@ -154,12 +156,19 @@ private struct PlayHost: View {
                 PlayView(
                     session: session, world: theme, layout: layout, stickers: stickers,
                     notice: listeningProblem,
+                    listeningStatus: listeningStatus,
+                    onRetryListening: { Task { listeningProblem = await listening?.retry() } },
                     onKeyPress: { touch.press($0) }, onPlayAgain: { attempt += 1 }, onClose: onClose)
                     .task { await session.run() }
                     .task { if let listening { listeningProblem = await listening.begin() } }
+                    .task {
+                        guard let live = listening else { return }
+                        for await status in live.statusUpdates() { listeningStatus = status }
+                    }
                     .onChange(of: session.phase) { _, phase in
                         if case .finished(let summary) = phase {
                             store.recordFinish(player: player.id, songID: song.id, stars: summary.stars)
+                            releaseScreen()
                         }
                     }
             } else {
@@ -177,12 +186,23 @@ private struct PlayHost: View {
                 input = touch
             }
             session = WaitModeSession(song: song, input: input)
+            // The screen stays on while the song is open.
+            ScreenWake.shared.hold()
+            holdingScreen = true
         }
         .onDisappear {
+            releaseScreen()
             listening?.end()
             touch.finish()
             combined?.finish()
         }
+    }
+
+    /// Lets the screen sleep again: when the song ends or is left, once.
+    private func releaseScreen() {
+        guard holdingScreen else { return }
+        holdingScreen = false
+        ScreenWake.shared.release()
     }
 }
 

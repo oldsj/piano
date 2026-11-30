@@ -6,58 +6,100 @@ import PitchKit
 ///
 /// Wait mode asks a closed question (is one of the expected keys the one that sounded?). A right
 /// key is passed on at the detector's first answer (about 60 ms after the press) when it is sure,
-/// otherwise at the settled one (about 150 ms); a wrong key waits for the settled answer, so a
-/// half-heard attack is never called a mistake. With nothing expected (free play) it names the
-/// key, from the settled answer.
+/// otherwise at the settled one (about 150 ms). What counts as a right key, and when a different
+/// key is a miss, is `PitchKit.WaitRule`: the same function `pitch-eval` scores, so what the
+/// evaluation prints is what a child meets. With nothing expected (free play) it names the key,
+/// from the settled answer.
 ///
 /// What the game expected is fixed per key press, at the first answer for it, so a note that
-/// advances the song cannot make the same press count again.
+/// advances the song cannot make the same press count again. And a press that is the same key as
+/// the last one passed on has to be a new press (`RepeatGate`).
 public struct ListenAdapter: Sendable {
     /// How sure the first answer must be to be passed on before the settled one.
     public static let fastAcceptConfidence: Float = 0.6
 
+    /// A note for the game.
+    public struct Heard: Sendable, Equatable {
+        public var note: Int
+        public var confidence: Float
+        /// The detector already applied its own threshold: the game must not apply another.
+        public var vetted: Bool
+    }
+
     private struct Press {
         var expected: [Int]
         var passedOn: Set<Int> = []
+        var blocked: Set<Int> = []
     }
+
+    public var rule: WaitRule
+    public var repeatGate: RepeatGate
 
     private var presses: [Int: Press] = [:]
     private var order: [Int] = []
+    private var last: (note: Int, onsetSample: Int)?
 
-    public init() {}
+    public init(rule: WaitRule = .standard, repeatGate: RepeatGate = .standard) {
+        self.rule = rule
+        self.repeatGate = repeatGate
+    }
 
     /// The notes to hand to the game for this answer; usually none or one.
-    public mutating func notes(for event: ListenEvent, expected: [Int]) -> [(note: Int, confidence: Float)] {
+    public mutating func notes(for event: ListenEvent, expected: [Int]) -> [Heard] {
         var press = presses[event.onsetSample] ?? Press(expected: expected)
         defer { remember(press, at: event.onsetSample) }
         let analysis = event.analysis
-        var out: [(note: Int, confidence: Float)] = []
+        var out: [Heard] = []
 
         if press.expected.isEmpty {
             guard event.stage == .final, let found = analysis.detection else { return [] }
-            if press.passedOn.insert(found.note).inserted { out.append((found.note, found.confidence)) }
+            if press.passedOn.insert(found.note).inserted { out.append(Heard(note: found.note, confidence: found.confidence, vetted: false)) }
             if let also = found.alsoHeard, press.passedOn.insert(also).inserted {
-                out.append((also, found.confidence * 0.6))
+                out.append(Heard(note: also, confidence: found.confidence * 0.6, vetted: false))
             }
             return out
         }
 
-        for note in press.expected {
-            let result = analysis.expected(note)
-            guard result.verdict == .accepted, !press.passedOn.contains(note) else { continue }
-            if event.stage == .final || result.confidence >= Self.fastAcceptConfidence {
+        if event.stage == .provisional {
+            for note in press.expected where !press.passedOn.contains(note) && !press.blocked.contains(note) {
+                let result = analysis.expected(note)
+                guard result.verdict == .accepted, result.confidence >= Self.fastAcceptConfidence else { continue }
+                if isStale(note, event: event, press: &press) { continue }
                 press.passedOn.insert(note)
-                out.append((note, result.confidence))
+                out.append(Heard(note: note, confidence: result.confidence, vetted: true))
+                last = (note, event.onsetSample)
+            }
+            return out
+        }
+
+        for decision in rule.decide(analysis, expected: press.expected) {
+            switch decision {
+            case .accepted(let note, let confidence):
+                guard !press.passedOn.contains(note), !press.blocked.contains(note) else { continue }
+                if isStale(note, event: event, press: &press) { continue }
+                press.passedOn.insert(note)
+                out.append(Heard(note: note, confidence: confidence, vetted: true))
+                last = (note, event.onsetSample)
+            case .wrong(let heard, let confidence):
+                // Only if nothing was passed on for this press: a right key that was already
+                // accepted at the first answer is not also a miss.
+                guard press.passedOn.isEmpty, press.passedOn.insert(heard).inserted else { continue }
+                out.append(Heard(note: heard, confidence: confidence, vetted: true))
+            case .ignored:
+                break
             }
         }
-        if event.stage == .final, press.passedOn.isEmpty,
-            case .wrongNote(let heard) = analysis.expected(press.expected[0]).verdict
-        {
-            let confidence = analysis.expected(press.expected[0]).confidence
-            press.passedOn.insert(heard)
-            out.append((heard, confidence))
-        }
         return out
+    }
+
+    /// The same key as the one just passed on, without a fresh attack: the old note, heard again.
+    private mutating func isStale(_ note: Int, event: ListenEvent, press: inout Press) -> Bool {
+        guard let last, last.note == note, last.onsetSample != event.onsetSample else { return false }
+        let rate = Double(event.analysis.config.sampleRate)
+        let gap = Double(event.onsetSample - last.onsetSample) / rate
+        if repeatGate.allows(gapSeconds: gap, attackRiseDB: event.analysis.attackRiseDB) { return false }
+        press.blocked.insert(note)
+        return true
     }
 
     private mutating func remember(_ press: Press, at onset: Int) {

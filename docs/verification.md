@@ -85,34 +85,65 @@ Said plainly, so that nobody assumes otherwise:
 - **Behaviour under load, or with the database slow or gone mid-request**, beyond the timeouts
   and the one 503 the tests drive.
 
-## The listening spike (`ios/`, Swift)
+## The iPad app (`ios/`, Swift)
 
-The iPad listening spike is outside the Go audit above: `internal/audit` does not read Swift
-tests, so this is a plain list. `swift test` in `ios/PitchKit` runs it, and CI runs it on every
-change under `ios/` (`.github/workflows/ios.yml`).
+The iPad app is outside the Go audit above: `internal/audit` does not read Swift tests, so this is
+a plain list. `swift test` in `ios/GameKit`, `ios/PitchKit` and `ios/PianoKit` runs it, and CI runs
+it on every change under `ios/` (`.github/workflows/ios.yml`), then builds the app for the
+simulator without signing.
 
-**Tested, on synthetic signals** (`Tests/PitchKitTests`, `Tests/PitchEvalTests`): every key of
-the profile (F2-F5), through a model of a small speaker (weak below 200 Hz), with the fundamental
-missing, with a thin voice (most energy in the second harmonic), with fast decay, and out of tune
-by 18 cents; wait mode accepts the right key and refuses its neighbours, a whole tone, a fifth and
-the octaves; two keys at once; room noise and speech-like noise under the key; silence, room noise
-alone and speech alone; the streaming path (every press found and named, the first answer about
-60 ms after the attack, the same answer whatever the block size); the recording guide stays on the
-keyboard; the evaluator lines up detections with the script, counts a missed press, and reports a
-wrong octave.
+**Tested, on synthetic signals** (`ios/PitchKit/Tests`): every key of the profile (F2-F5), through
+a model of a small speaker (weak below 200 Hz), with the fundamental missing, with a thin voice
+(most energy in the second harmonic), with fast decay, and out of tune by 18 cents; wait mode
+accepts the right key and refuses its neighbours, a whole tone, a fifth and the octaves; two keys
+at once; room noise and speech-like noise under the key; silence, room noise alone and speech
+alone; the streaming path (every press found and named, the first answer about 60 ms after the
+attack, the same answer whatever the block size); the recording guide stays on the keyboard; the
+evaluator lines up detections with the script, counts a missed press, and reports a wrong octave.
+
+**Tested, the game's rules** (`ios/GameKit/Tests`, `ios/PianoKit/Tests`):
+
+- **What counts as a note** is one rule, `WaitRule`, shared by the app and `pitch-eval`: a key the
+  detector accepts is accepted at any confidence (`NoteEvent.vetted`, so the engine does not gate it
+  a second time); a different key is a miss only when it is confident and the attack is sharp, and
+  room noise and speech are never a miss.
+- **Repeated notes**: one press never satisfies two notes in a row on the same key (`RepeatGate`),
+  while two real presses of one key do; `pitch-eval` reports extra onsets per press.
+- **The octave**: a profile can be shifted by whole octaves, a wide search names the true octave of
+  a key the profile does not have, a take's sidecar records the keys it was made with, and the songs
+  are moved by whole octaves to fit (`Song.fitted(to:)`).
+- **The microphone's life** (`MicrophoneSession`, with a fake audio backend): users are counted and
+  share one start; leaving a song while the permission prompt is up never switches the engine on;
+  a refused permission releases its hold; an interruption pauses and its end listens again; a route
+  change, a configuration change and a media-services reset restart the engine, and the engine's
+  own echo right after starting does not; the background pauses and coming back resumes; a failed
+  restart says why and the retry works; the block size reported is the one the answer was made on.
+- **The screen stays on** while a song is open and is given back once (`ScreenWake`).
 
 **Known weaknesses, not hidden:**
 
 - **Synthetic is not real.** Nothing here says the detector hears a Remie. The recordings do; the
-  numbers in the code (`AnalysisConfig`, `OnsetConfig`) are first guesses to be tuned on them.
+  numbers in the code (`AnalysisConfig`, `OnsetConfig`, `WaitRule`, `RepeatGate`) are first
+  guesses to be tuned on them.
+- **The octave of a low key is a guess from its harmonics**, because a small speaker may leave out
+  the fundamental. The range check shows the pitch heard and the key named; the parent confirms it
+  against the keyboard.
+- **Nothing runs on a real iPad in CI**: the audio session, the engine and the tap or sink node
+  (`AVAudioBackend`) are not exercised by any test; the session logic above them is, with a fake.
+  Whether the tap delivers small blocks, whether an interruption really ends with the engine
+  restartable, and the real press-to-screen latency need an iPad.
 - **Voiced speech can look like a key.** It is harmonic, steady over 140 ms and in range. In the
   synthetic test, wait mode accepts a speech onset as the expected key for fewer than 8% of the
-  keys it could be waiting for, and any such onset is also reported as an "extra" press. If real family-room recordings show this matters, the attack's sharpness
-  (`Analysis.attackRiseDB`, measured but not yet used) joins the decision.
+  keys it could be waiting for, and any such onset is also reported as an "extra" press. The attack's
+  sharpness now keeps it from being called a *wrong* key; it can still be taken for the right one.
 - **Onsets in loud rooms.** With room noise 3 dB under the key every press in the synthetic test
-  is found; with it 3 dB over the key about half are. Nothing is said about real rooms until they
-  are recorded.
+  is found; with it 3 dB over the key about half are. In a loud room the attack's rise is small
+  too, so a real wrong key is ignored rather than counted. Nothing is said about real rooms until
+  they are recorded.
 - **The attack's position** is found to within a few milliseconds on a quiet room and to within
   about 35 ms when a key is struck while another still rings.
+- **Chords by ear**: the upper key of two together is not found (G is a harmonic of C), so a chord
+  step needs the screen keys. No bundled song has one.
 - **Not measured off the iPad**: the press-to-screen latency, which only the app can measure
-  (about 60 ms of the budget is the detector's wait for enough of the sound).
+  (about 60 ms of the budget is the detector's wait for enough of the sound), and which needs a
+  Release build.

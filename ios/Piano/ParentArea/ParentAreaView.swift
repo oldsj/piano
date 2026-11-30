@@ -51,7 +51,7 @@ struct ParentAreaView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onClose) } }
                 .navigationDestination(for: ParentRoute.self) { route in
                     switch route {
-                    case .listening: ListeningCheckView(model: app.listen)
+                    case .listening: ListeningCheckView(model: app.listen, app: app)
                     case .recordings: RecordingsView(model: app.listen)
                     case .players: PlayersAdminView(store: app.store)
                     case .take(let id):

@@ -19,11 +19,16 @@ public struct NoteEvent: Sendable, Equatable {
     /// 0...1. How sure the source is. Touch and MIDI are always 1.
     public var confidence: Double
     public var source: NoteSource
+    /// The source has already decided this is a real note and applied its own threshold (the
+    /// detector's "accepted" verdict, a miss it was sure of), so the game's own gate on
+    /// `confidence` does not apply. Without it, a note is believed from `minConfidence` up.
+    public var vetted: Bool
 
-    public init(note: Int, time: TimeInterval, confidence: Double = 1, source: NoteSource) {
+    public init(note: Int, time: TimeInterval, confidence: Double = 1, source: NoteSource, vetted: Bool = false) {
         self.note = note
         self.time = time
         self.confidence = confidence
         self.source = source
+        self.vetted = vetted
     }
 }

@@ -28,6 +28,27 @@ packages:
   PianoKit:
     path: PianoKit
 
+# Piano's own scheme runs a Debug build. A Debug build of the app is slower than the one a child
+# plays (PitchKit is optimised in Debug already, the rest is not), so latency is measured with
+# this one, which runs a Release build.
+schemes:
+  Piano:
+    build:
+      targets:
+        Piano: all
+    run:
+      config: Debug
+    profile:
+      config: Release
+    archive:
+      config: Release
+  Piano (latency):
+    build:
+      targets:
+        Piano: all
+    run:
+      config: Release
+
 targets:
   Piano:
     type: application

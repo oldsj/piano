@@ -9,6 +9,9 @@ public struct PlayView: View {
     let showNoteNames: Bool
     /// A line about the input (for example, that listening is off), shown quietly under the title.
     let notice: String?
+    /// Whether the microphone is hearing the player; nil when the game has no listening input.
+    let listeningStatus: ListeningStatus?
+    let onRetryListening: () -> Void
     let onKeyPress: (Int) -> Void
     let onPlayAgain: () -> Void
     let onClose: () -> Void
@@ -16,6 +19,7 @@ public struct PlayView: View {
     public init(
         session: WaitModeSession, world: WorldTheme, layout: KeyboardLayout,
         stickers: [Int: StickerMark] = [:], showNoteNames: Bool = true, notice: String? = nil,
+        listeningStatus: ListeningStatus? = nil, onRetryListening: @escaping () -> Void = {},
         onKeyPress: @escaping (Int) -> Void, onPlayAgain: @escaping () -> Void, onClose: @escaping () -> Void
     ) {
         self.session = session
@@ -24,6 +28,8 @@ public struct PlayView: View {
         self.stickers = stickers
         self.showNoteNames = showNoteNames
         self.notice = notice
+        self.listeningStatus = listeningStatus
+        self.onRetryListening = onRetryListening
         self.onKeyPress = onKeyPress
         self.onPlayAgain = onPlayAgain
         self.onClose = onClose
@@ -83,6 +89,9 @@ public struct PlayView: View {
                 Text(notice ?? phraseLabel).font(.footnote).foregroundStyle(world.secondaryText)
             }
             Spacer()
+            if let listeningStatus {
+                ListeningIndicator(status: listeningStatus, world: world, onRetry: onRetryListening)
+            }
             ProgressBar(fraction: Double(session.engine.stepIndex) / Double(max(session.engine.steps.count, 1)), world: world)
                 .frame(minWidth: 60, maxWidth: 180).frame(height: 8)
         }
@@ -175,5 +184,48 @@ private struct TurnSidewaysOverlay: View {
             .worldSurface(world)
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// A small pill: is the iPad hearing the keyboard? With one tap to try again when it is not.
+struct ListeningIndicator: View {
+    let status: ListeningStatus
+    let world: WorldTheme
+    let onRetry: () -> Void
+
+    private var text: String {
+        switch status {
+        case .listening: "Listening"
+        case .paused: "Paused"
+        case .notListening: "Not listening"
+        }
+    }
+
+    private var symbol: String {
+        switch status {
+        case .listening: "mic.fill"
+        case .paused: "pause.circle"
+        case .notListening: "mic.slash.fill"
+        }
+    }
+
+    private var needsRetry: Bool {
+        if case .listening = status { false } else { true }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label(text, systemImage: symbol).lineLimit(1).font(.footnote.weight(.semibold))
+                .foregroundStyle(status == .listening ? world.accent : world.secondaryText)
+            if needsRetry {
+                Button("Try again", action: onRetry)
+                    .font(.footnote.weight(.semibold)).buttonStyle(.plain).foregroundStyle(world.text)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Capsule().fill(world.accent.opacity(0.35)))
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(needsRetry ? "\(text). Double tap to try again." : text)
     }
 }

@@ -58,6 +58,31 @@ private func recording(_ script: TakeScript, noise: Bool, skipping: Set<Int> = [
         #expect(text.contains("quiet room") && text.contains("noisy room"))
     }
 
+    @Test func theReportSaysWhatTheGameWouldDoWithAWrongKeyAndHowManyExtraOnsetsThereAre() {
+        let script = RecordingGuide.takes(for: profile).first { $0.kind == .wrongNotes && $0.room == .quiet }!
+        let report = Evaluator.evaluate([recording(script, noise: false)])
+        let m = report.rooms[.quiet]!
+        #expect(m.scriptedWrongCaught.tries == script.presses.filter(\.isWrong).count)
+        #expect(m.scriptedWrongCaught.rate! >= 0.9, "a struck wrong key in a quiet room is a miss")
+        #expect(m.extraOnsetsPerPress == 0)
+        let text = Printer.render(report)
+        #expect(text.contains("counted as a miss") && text.contains("per press"))
+    }
+
+    @Test func aTakeMadeWithAShiftedProfileIsScoredWithItsOwnKeys() throws {
+        let up = try #require(profile.shifted(bySemitones: 12))
+        let script = RecordingGuide.takes(for: up).first { $0.kind == .allKeys && $0.room == .quiet }!
+        var rec = recording(script, noise: false)
+        rec.sidecar.lowestNote = up.lowestNote
+        rec.sidecar.highestNote = up.highestNote
+        let report = Evaluator.evaluate([rec])
+        #expect(report.profile.lowestNote == 53)
+        #expect(report.rooms[.quiet]!.openSet.rate! >= 0.95)
+        // Without the range the default keys would not cover the take.
+        let old = Evaluator.evaluate([recording(script, noise: false)])
+        #expect(old.rooms[.quiet]!.openSet.rate! < 0.95)
+    }
+
     @Test func aMissedPressIsCountedAndTheRestStayAligned() {
         let script = RecordingGuide.takes(for: profile).first { $0.kind == .allKeys && $0.room == .quiet }!
         let report = Evaluator.evaluate([recording(script, noise: false, skipping: [10, 20])])
