@@ -38,10 +38,10 @@ The build number is the run number. The version is `MARKETING_VERSION` in `ios/p
 - The workflow uses the reusable workflow's default runner label (`xcode-27`, a larger runner of
   the owner's account), as oldsj/mainloop does. If it is not available to this repository, set
   `runner:` (for example `macos-latest`) in the workflow. GitHub-hosted runners only.
-- Possible first-run failure: the reusable workflow's README says it fails before the upload when
-  an iPad app does not declare all four orientations. Piano declares only the two landscape ones
-  (with `UIRequiresFullScreen`, in `ios/project.yml`). That is allowed for a full-screen app, but
-  whether the check allows for it is not confirmed. If the first run fails there, the fix is in
-  the app or the reusable workflow, not here.
+- The reusable workflow fails before the upload when an iPad app does not declare all four
+  orientations, in both `UISupportedInterfaceOrientations` and `UISupportedInterfaceOrientations~ipad`.
+  Piano declares all four in both (`ios/project.yml`) and does not set `UIRequiresFullScreen`
+  (deprecated in iPadOS 26), so every screen has to work upright and in a resized window. The play
+  screen asks for a wider window below 520 points rather than breaking.
 - `.github/workflows/ios.yml` still checks every change to `ios/` (tests and an unsigned
   simulator build). This workflow is only for releases.

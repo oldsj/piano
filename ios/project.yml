@@ -53,9 +53,17 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        # A game for a landscape iPad on a stand: both landscape directions, full screen.
-        UIRequiresFullScreen: true
+        # All four orientations, in the plain key and the iPad one: the TestFlight release checks
+        # for both, and an iPad window can be resized. Every screen works in portrait; the play
+        # screen asks for landscape only when the window is too narrow to play in.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: Piano listens to your keyboard through the microphone to see which key you press. The sound is analysed on this iPad and saved only when a grown-up records a take; nothing is uploaded.

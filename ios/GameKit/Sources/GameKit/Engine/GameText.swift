@@ -36,6 +36,8 @@ public enum GameText {
 
     public static let again = "Play again"
     public static let backToSongs = "Songs"
+    public static let turnSideways = "Turn your iPad sideways"
+    public static let turnSidewaysDetail = "The keys need a little more room. Or make this window wider."
     public static let locked = "Finish the one before to open this."
     public static func stars(_ n: Int) -> String { n == 1 ? "1 star" : "\(n) stars" }
 }

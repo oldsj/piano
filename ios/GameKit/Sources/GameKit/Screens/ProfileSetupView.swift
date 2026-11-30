@@ -25,6 +25,12 @@ public struct ProfileSetupView: View {
 
     private var theme: WorldTheme { .theme(for: world) }
 
+    @ViewBuilder private var worldChoices: some View {
+        ForEach(WorldID.allCases) { w in
+            WorldChoice(world: .theme(for: w), selected: world == w) { world = w }
+        }
+    }
+
     public var body: some View {
         ZStack {
             WorldBackdrop(world).ignoresSafeArea()
@@ -39,7 +45,7 @@ public struct ProfileSetupView: View {
                             .worldSurface(theme)
                             .accessibilityLabel("Name")
                         Text("Colour").font(.footnote.weight(.semibold)).foregroundStyle(theme.secondaryText)
-                        HStack(spacing: 14) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 48, maximum: 56), spacing: 10)], alignment: .leading, spacing: 10) {
                             ForEach(PlayerColor.allCases, id: \.self) { c in
                                 Button { color = c } label: {
                                     Circle().fill(c.color).frame(width: 40, height: 40)
@@ -52,10 +58,9 @@ public struct ProfileSetupView: View {
                             }
                         }
                         Text("World").font(.footnote.weight(.semibold)).foregroundStyle(theme.secondaryText)
-                        HStack(spacing: 16) {
-                            ForEach(WorldID.allCases) { w in
-                                WorldChoice(world: .theme(for: w), selected: world == w) { world = w }
-                            }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 16) { worldChoices }.frame(minWidth: 460)
+                            VStack(spacing: 16) { worldChoices }
                         }
                     }
                     .frame(maxWidth: 640)

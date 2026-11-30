@@ -156,3 +156,29 @@ struct GameTextTests {
         #expect(GameText.hint(note: 66).contains("F sharp"))
     }
 }
+
+@Suite("Layout for any orientation")
+struct LayoutScaleTests {
+    @Test func aTallerLaneShowsMoreBeatsNotBiggerOnes() {
+        let landscape = LaneScale.visibleBeats(forHeight: 380)
+        let portrait = LaneScale.visibleBeats(forHeight: 820)
+        #expect(portrait > landscape)
+        #expect(abs(380 / landscape - 820 / portrait) < 25)
+        #expect(LaneScale.visibleBeats(forHeight: 10) == 4)
+        #expect(LaneScale.visibleBeats(forHeight: 5000) == 10)
+    }
+
+    @Test func theKeyboardIsAlwaysFullWidthAndFitsAPortraitWindow() {
+        let layout = KeyboardLayout(range: .firstKeyboard, proportions: .mini)
+        // An iPad upright, and a resized window: the keys stay 22 across and short.
+        for width in [834.0, 700, PlayView.minimumWidth] {
+            #expect(layout.height(forWidth: width - 40) < width * 0.35)
+            #expect((width - 40) / Double(layout.whiteKeyCount) >= 20)
+        }
+    }
+
+    @Test func tooNarrowAskForASidewaysScreen() {
+        #expect(PlayView.isTooNarrow(width: 400) && !PlayView.isTooNarrow(width: 834))
+        #expect(!PlayView.isTooNarrow(width: PlayView.minimumWidth))
+    }
+}

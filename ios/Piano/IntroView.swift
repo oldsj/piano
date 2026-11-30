@@ -29,13 +29,10 @@ struct IntroView: View {
                         .frame(maxWidth: 640)
                         .accessibilityLabel("The \(app.profile.noteCount) keys of the \(app.profile.displayName)")
 
-                    HStack(alignment: .top, spacing: 16) {
-                        step(1, "Pick the voice \u{201C}\(app.profile.recommendedVoice)\u{201D}",
-                             "On the \(app.profile.displayName), choose the \(app.profile.recommendedVoice) sound and leave any rhythm or backing off. The app hears a plain piano sound best.")
-                        step(2, "Stand the iPad in front of the keys",
-                             "On the music stand or any stand, about 40 cm (a forearm) from the keyboard's speaker, tilted towards the player. Keep a hand or a case off the microphone holes on its edge.")
-                        step(3, "Let it listen",
-                             "Piano hears the keyboard through the iPad's microphone. The sound is worked out on this iPad and never leaves it. The screen keys always work too.")
+                    // Side by side when there is room (a sideways iPad), one under another when not.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 16) { steps }.frame(minWidth: 760)
+                        VStack(spacing: 14) { steps }
                     }
                     .frame(maxWidth: 1000)
 
@@ -72,6 +69,15 @@ struct IntroView: View {
         .preferredColorScheme(.dark)
     }
 
+    @ViewBuilder private var steps: some View {
+        step(1, "Pick the voice \u{201C}\(app.profile.recommendedVoice)\u{201D}",
+             "On the \(app.profile.displayName), choose the \(app.profile.recommendedVoice) sound and leave any rhythm or backing off. The app hears a plain piano sound best.")
+        step(2, "Stand the iPad in front of the keys",
+             "On the music stand or any stand, about 40 cm (a forearm) from the keyboard's speaker, tilted towards the player. Keep a hand or a case off the microphone holes on its edge.")
+        step(3, "Let it listen",
+             "Piano hears the keyboard through the iPad's microphone. The sound is worked out on this iPad and never leaves it. The screen keys always work too.")
+    }
+
     private func step(_ n: Int, _ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("\(n)").font(.system(size: 20, weight: .bold, design: .rounded))
@@ -81,7 +87,7 @@ struct IntroView: View {
             Text(text).font(.callout).foregroundStyle(theme.secondaryText)
         }
         .padding(18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(theme.surface, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(theme.surfaceStroke.opacity(0.6)))
     }

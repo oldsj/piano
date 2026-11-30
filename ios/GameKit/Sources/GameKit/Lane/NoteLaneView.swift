@@ -12,14 +12,14 @@ public struct NoteLaneView: View {
     let currentBeat: Double
     let palette: LanePalette
     let showNoteNames: Bool
-    /// How many beats are visible above the keys.
-    let visibleBeats: Double
+    /// How many beats are visible above the keys; nil follows the lane's height.
+    let visibleBeats: Double?
 
     @State private var scroller = LaneScroller()
 
     public init(
         song: Song, layout: KeyboardLayout, currentBeat: Double, palette: LanePalette,
-        showNoteNames: Bool = true, visibleBeats: Double = 6
+        showNoteNames: Bool = true, visibleBeats: Double? = nil
     ) {
         self.song = song
         self.layout = layout
@@ -51,6 +51,7 @@ public struct NoteLaneView: View {
 
     private func draw(_ context: inout GraphicsContext, size: CGSize, playhead: Double, time: TimeInterval) {
         let unit = size.width / layout.width
+        let visibleBeats = self.visibleBeats ?? LaneScale.visibleBeats(forHeight: size.height)
         let ppb = size.height / visibleBeats
         // The bottom edge of the lane is where a note is on its key.
         func y(_ beat: Double) -> CGFloat { size.height - CGFloat(beat - playhead) * ppb }
@@ -127,5 +128,16 @@ final class LaneScroller {
 
     func advance(to time: TimeInterval, target: Double, beatsPerSecond: Double) -> Double {
         playhead.advance(to: time, target: target, beatsPerSecond: beatsPerSecond)
+    }
+}
+
+/// How much of the song the lane shows. A tall lane (an iPad held upright) shows more beats
+/// instead of stretching the same few, so a note is about the same size in either orientation.
+public enum LaneScale {
+    /// Points of lane height per beat, about.
+    public static let pointsPerBeat = 62.0
+
+    public static func visibleBeats(forHeight height: Double) -> Double {
+        min(10, max(4, (height / pointsPerBeat).rounded()))
     }
 }

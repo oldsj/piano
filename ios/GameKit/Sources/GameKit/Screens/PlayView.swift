@@ -29,7 +29,25 @@ public struct PlayView: View {
         self.onClose = onClose
     }
 
+    /// Narrower than this, 22 keys are too small to press: the screen asks for a wider window.
+    public static let minimumWidth: Double = 520
+
+    public static func isTooNarrow(width: Double) -> Bool { width < minimumWidth }
+
     public var body: some View {
+        GeometryReader { geo in
+            playing
+                .overlay {
+                    if Self.isTooNarrow(width: geo.size.width) {
+                        TurnSidewaysOverlay(world: world, onClose: onClose)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25), value: Self.isTooNarrow(width: geo.size.width))
+        }
+    }
+
+    private var playing: some View {
         ZStack {
             WorldBackdrop(world.id).ignoresSafeArea()
             VStack(spacing: 14) {
@@ -57,7 +75,7 @@ public struct PlayView: View {
     private var header: some View {
         HStack(spacing: 16) {
             Button(action: onClose) {
-                Label(GameText.backToSongs, systemImage: "chevron.left")
+                Label(GameText.backToSongs, systemImage: "chevron.left").lineLimit(1).fixedSize()
             }
             .buttonStyle(WorldButtonStyle(theme: world, prominent: false))
             VStack(alignment: .leading, spacing: 2) {
@@ -66,7 +84,7 @@ public struct PlayView: View {
             }
             Spacer()
             ProgressBar(fraction: Double(session.engine.stepIndex) / Double(max(session.engine.steps.count, 1)), world: world)
-                .frame(width: 180, height: 8)
+                .frame(minWidth: 60, maxWidth: 180).frame(height: 8)
         }
         .padding(.top, 10)
     }
@@ -133,5 +151,29 @@ private struct ProgressBar: View {
         .accessibilityElement()
         .accessibilityLabel("Progress")
         .accessibilityValue("\(Int(fraction * 100)) percent")
+    }
+}
+
+/// Shown when the window is too narrow to play in: calm, and the way out is one button.
+private struct TurnSidewaysOverlay: View {
+    let world: WorldTheme
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.black.opacity(0.72)).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Image(systemName: "ipad.landscape").font(.system(size: 54)).foregroundStyle(world.accent)
+                Text(GameText.turnSideways).font(world.titleFont).foregroundStyle(world.text)
+                    .multilineTextAlignment(.center)
+                Text(GameText.turnSidewaysDetail).font(.callout).foregroundStyle(world.secondaryText)
+                    .multilineTextAlignment(.center)
+                Button(GameText.backToSongs, action: onClose).buttonStyle(WorldButtonStyle(theme: world, prominent: false))
+            }
+            .padding(28)
+            .frame(maxWidth: 340)
+            .worldSurface(world)
+        }
+        .accessibilityElement(children: .contain)
     }
 }

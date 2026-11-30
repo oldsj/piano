@@ -85,25 +85,30 @@ private struct PlayerBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ForEach(store.players) { p in
-                Button { store.currentID = p.id } label: {
-                    HStack(spacing: 8) {
-                        Circle().fill(p.color.color).frame(width: 14, height: 14)
-                        Text(p.name).font(theme.bodyFont.weight(.semibold))
+            // The players scroll sideways when the window is narrow; the buttons after them stay.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(store.players) { p in
+                        Button { store.currentID = p.id } label: {
+                            HStack(spacing: 8) {
+                                Circle().fill(p.color.color).frame(width: 14, height: 14)
+                                Text(p.name).font(theme.bodyFont.weight(.semibold))
+                            }
+                            .foregroundStyle(theme.text)
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                            .background(Capsule().fill(p.id == player.id ? theme.accent.opacity(0.3) : theme.surface))
+                            .overlay(Capsule().stroke(p.id == player.id ? theme.accent : theme.surfaceStroke.opacity(0.5), lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(p.id == player.id ? .isSelected : [])
                     }
-                    .foregroundStyle(theme.text)
-                    .padding(.horizontal, 16).padding(.vertical, 9)
-                    .background(Capsule().fill(p.id == player.id ? theme.accent.opacity(0.3) : theme.surface))
-                    .overlay(Capsule().stroke(p.id == player.id ? theme.accent : theme.surfaceStroke.opacity(0.5), lineWidth: 1.5))
+                    Button(action: onAdd) { Image(systemName: "plus").padding(10) }
+                        .buttonStyle(.plain).foregroundStyle(theme.text)
+                        .background(Circle().fill(theme.surface)).overlay(Circle().stroke(theme.surfaceStroke.opacity(0.5)))
+                        .accessibilityLabel("Add a player")
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(p.id == player.id ? .isSelected : [])
             }
-            Button(action: onAdd) { Image(systemName: "plus").padding(10) }
-                .buttonStyle(.plain).foregroundStyle(theme.text)
-                .background(Circle().fill(theme.surface)).overlay(Circle().stroke(theme.surfaceStroke.opacity(0.5)))
-                .accessibilityLabel("Add a player")
-            Spacer()
+            .fixedSize(horizontal: false, vertical: true)
             Menu {
                 ForEach(WorldID.allCases) { w in
                     Button(WorldTheme.theme(for: w).name) { store.update(player.id) { $0.world = w } }

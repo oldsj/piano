@@ -30,9 +30,11 @@ struct PianoApp: App {
             .statusBarHidden()
             #if DEBUG
             .onAppear {
-                // A debug build on a phone-shaped simulator: ask for landscape, as on the iPad.
+                // A debug build on a simulator that starts in the wrong orientation: `-orientation
+                // portrait` or `landscape` asks for one.
+                guard let want = UserDefaults.standard.string(forKey: "orientation") else { return }
                 for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
+                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: want == "portrait" ? .portrait : .landscape))
                 }
             }
             #endif
