@@ -9,7 +9,7 @@ import SwiftUI
 func render(to folder: URL) throws {
     let library = try SongLibrary.bundled()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let size = CGSize(width: 1366, height: 1024)  // an iPad's landscape points
+    var size = CGSize(width: 1366, height: 1024)  // an iPad's landscape points
 
     func save<V: View>(_ view: V, as name: String) throws {
         let renderer = ImageRenderer(content: view.frame(width: size.width, height: size.height).environment(\.colorScheme, .dark))
@@ -28,6 +28,16 @@ func render(to folder: URL) throws {
         }
     }
     try save(DemoScene.setup.view(world: .starforge, library: library), as: "setup")
+
+    // The same screens upright (an iPad's portrait points), and in a window too narrow to play in.
+    size = CGSize(width: 834, height: 1194)
+    for world in WorldID.allCases {
+        for scene in [DemoScene.waitModeHint, .finished] {
+            try save(scene.view(world: world, library: library), as: "portrait-\(world.rawValue)-\(scene.rawValue)")
+        }
+    }
+    size = CGSize(width: 400, height: 760)
+    try save(DemoScene.waitMode.view(world: .frostspire, library: library), as: "narrow-frostspire-wait-mode")
 }
 
 struct PreviewApp: App {

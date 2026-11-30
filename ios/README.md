@@ -72,7 +72,8 @@ Needs a Mac with Xcode 26 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 The Simulator runs everything except listening (it has no microphone path; the app says so). Use
 the on-screen keys there. A debug build opens one fixed screen from a launch argument, for
 screenshots: `-scene starforge-wait-mode-hint` (see `DemoScene` in GameKit) or
-`-screen intro|gate|parent|listening|players|recordings`.
+`-screen intro|gate|parent|listening|players|recordings`, with `-orientation portrait` to turn it.
+Piano declares all four orientations and every screen works upright and in a resized window.
 
 ## Run the tests
 
