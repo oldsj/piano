@@ -1,14 +1,14 @@
+import GameKit
 import PitchKit
 import SwiftUI
 
 /// The recording guide: ten short takes (five in a quiet room, the same five with normal
-/// family-room noise), then share the files off the iPad.
-struct RecordGuideView: View {
+/// family-room noise), then share the files off the iPad. Nothing is uploaded.
+struct RecordingsView: View {
     @Bindable var model: ListenModel
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 Section("Before you start") {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("1. Set the keyboard to the voice below. 2. Stand the iPad where a child would have it when playing, and keep it there for every take. 3. Play with one hand; the guide shows each key to press. 4. Nothing leaves the iPad until you share it.")
@@ -20,9 +20,7 @@ struct RecordGuideView: View {
                 ForEach(Room.allCases, id: \.self) { room in
                     Section(room == .quiet ? "Quiet room" : "Normal family-room noise") {
                         ForEach(model.scripts.filter { $0.room == room }) { script in
-                            NavigationLink {
-                                TakeView(model: model, script: script)
-                            } label: {
+                            NavigationLink(value: ParentRoute.take(script.id)) {
                                 row(script)
                             }
                         }
@@ -40,8 +38,8 @@ struct RecordGuideView: View {
                     }
                 }
             }
-            .navigationTitle("Record")
-        }
+        .navigationTitle("Recordings")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func row(_ script: TakeScript) -> some View {
@@ -77,11 +75,10 @@ struct TakeView: View {
                     prompt
                 }
                 KeyboardView(
-                    profile: model.profile,
-                    lit: litKeys,
-                    expected: isActive ? Set(current?.played ?? []) : [])
+                    layout: KeyboardLayout(range: model.profile.gameRange), highlights: highlights,
+                    showNoteNames: true, palette: WorldTheme.frostspire.keyboard)
                 controls
-                if let error = model.recordError { Text(error).foregroundStyle(.red) }
+                if let error = model.recordError { Text(error).foregroundStyle(.orange) }
                 LevelBar(db: model.levelDB)
                 if let saved = model.saved[script.id], !isActive {
                     ShareLink(items: [saved.wav, saved.json]) {
@@ -95,9 +92,11 @@ struct TakeView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var litKeys: [Int: Double] {
-        guard let l = model.lit else { return [:] }
-        return [l.note: Double(l.confidence)]
+    private var highlights: [Int: KeyHighlight] {
+        var out: [Int: KeyHighlight] = [:]
+        if isActive { for n in current?.played ?? [] { out[n] = .target } }
+        if let l = model.lit { out[l.note] = .correct }
+        return out
     }
 
     @ViewBuilder

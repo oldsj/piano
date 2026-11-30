@@ -1,10 +1,11 @@
 # Changes here will be overwritten by Copier; do not edit by hand. `copier update` reads it.
-_commit: de73f47
-_src_path: gh:oldsj/template-webapp
+_commit: v1.0.0
+_src_path: https://github.com/oldsj/template-webapp
 description: Piano learning app for iPad that listens to an acoustic keyboard
 gateway_name: gateway
 gateway_namespace: gateway
 hostname: piano.example.com
+ios: false
 mcp: false
 oidc: true
 owner: oldsj
