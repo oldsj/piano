@@ -182,3 +182,80 @@ struct LayoutScaleTests {
         #expect(!PlayView.isTooNarrow(width: PlayView.minimumWidth))
     }
 }
+
+@Suite("One rule for an accepted note")
+struct VettedNoteTests {
+    @Test func aVettedNoteCountsWhateverItsConfidence() {
+        var e = WaitModeEngine(song: tune([60, 62]))
+        let low = NoteEvent(note: 60, time: 0, confidence: 0.31, source: .microphone, vetted: true)
+        #expect(e.handle(low) == .correct(note: 60, stepDone: true, songDone: false))
+        // A vetted miss counts as well: its source decided.
+        let miss = NoteEvent(note: 65, time: 0, confidence: 0.2, source: .microphone, vetted: true)
+        #expect(e.handle(miss) == .missed(note: 65, misses: 1, hint: nil))
+    }
+
+    @Test func aSourceThatDoesNotVetItsNotesStillHasTheGate() {
+        var e = WaitModeEngine(song: tune([60]))
+        #expect(e.handle(NoteEvent(note: 60, time: 0, confidence: 0.31, source: .microphone)) == .ignored)
+        #expect(e.handle(NoteEvent(note: 60, time: 0, confidence: 0.5, source: .microphone)) == .correct(note: 60, stepDone: true, songDone: true))
+    }
+}
+
+@Suite("Songs follow the keyboard")
+struct FittedSongTests {
+    private let hb = try! SongLibrary.bundled().song(id: "happy-birthday")!
+
+    @Test func aSongThatFitsIsLeftAlone() {
+        #expect(hb.fitted(to: KeyboardRange(lowest: 41, highest: 77)) == hb)
+    }
+
+    @Test func aSongThatStillFitsAnOctaveHigherIsNotMoved() {
+        #expect(hb.fitted(to: KeyboardRange(lowest: 53, highest: 89)) == hb)
+    }
+
+    @Test func aKeyboardTwoOctavesHigherMovesTheSongUpWholeOctavesOnly() throws {
+        let range = KeyboardRange(lowest: 65, highest: 101)
+        let moved = try #require(hb.fitted(to: range))
+        #expect(moved.notes.map(\.pitch) == hb.notes.map { $0.pitch + 12 })
+        #expect(zip(moved.notes, hb.notes).allSatisfy { ($0.pitch - $1.pitch) % 12 == 0 })
+        #expect(moved.notes.map(\.start) == hb.notes.map(\.start))
+        #expect(SongValidator.validate(moved, range: range) == [])
+    }
+
+    @Test func aKeyboardLowerMovesItDown() throws {
+        let range = KeyboardRange(lowest: 29, highest: 65)
+        let moved = try #require(hb.fitted(to: range))
+        #expect(moved.notes.map(\.pitch) == hb.notes.map { $0.pitch - 12 })
+    }
+
+    @Test func aSongWiderThanTheKeyboardIsRefusedAndNeverBent() {
+        #expect(hb.fitted(to: KeyboardRange(lowest: 55, highest: 60)) == nil)
+    }
+
+    @Test func everyBundledSongFitsEveryOctaveOfTheRemiesPossibleRanges() throws {
+        let library = try SongLibrary.bundled()
+        for shift in [-12, 0, 12, 24] {
+            let range = KeyboardRange(lowest: 41 + shift, highest: 77 + shift)
+            let fitted = library.fitted(to: range)
+            #expect(fitted.songs.count == library.songs.count)
+            for s in fitted.songs { #expect(SongValidator.validate(s, range: range) == [], "\(s.id) at \(shift)") }
+        }
+    }
+}
+
+@MainActor
+@Suite("Screen wake")
+struct ScreenWakeTests {
+    @Test func theScreenStaysOnUntilEveryHolderHasLetGo() {
+        var states: [Bool] = []
+        let wake = ScreenWake { states.append($0) }
+        wake.hold(); wake.hold()
+        #expect(states == [true])
+        wake.release()
+        #expect(states == [true])
+        wake.release()
+        #expect(states == [true, false])
+        wake.release()  // too many releases change nothing
+        #expect(states == [true, false] && wake.holders == 0)
+    }
+}

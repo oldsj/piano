@@ -25,10 +25,11 @@ public enum Printer {
         for room in Room.allCases {
             guard let m = report.rooms[room] else { continue }
             out.append("")
-            out.append("== \(room.rawValue) room: \(m.presses) scripted presses, \(m.missedOnsets) missed, \(m.extraOnsets) extra")
+            out.append("== \(room.rawValue) room: \(m.presses) scripted presses, \(m.missedOnsets) missed, \(m.extraOnsets) extra (\(m.extraOnsetsPerPress.map { String(format: "%.2f", $0) } ?? "no data") per press)")
             out.append("Wait mode (is the expected key the one pressed?)")
             out.append("  right key accepted        \(pct(m.rightAccepted))   bar >= \(bars.rightAccepted * 100)%")
             out.append("  wrong key accepted (script) \(pct(m.scriptedWrongAccepted))   bar <= \(bars.wrongAccepted * 100)%")
+            out.append("  wrong key counted as a miss \(pct(m.scriptedWrongCaught))   (the game ignores a wrong key that is unsure or has a soft attack; that is allowed)")
             out.append("  wrong key accepted (every press against its confusable keys) \(pct(m.derivedWrongTotal))")
             for kind in Confusion.allCases {
                 if let t = m.derivedWrongAccepted[kind] { out.append("      \(pad(kind.rawValue, 16)) \(pct(t))") }

@@ -36,8 +36,13 @@ enum RangeEnd: String, CaseIterable {
 
 /// What the range check heard for one end of the keyboard.
 struct RangeHeard: Equatable {
+    /// The key the profile's keys name it as: it can only be one of them.
     var note: Int
-    var hz: Float?
+    /// The key from a search over two octaves either side of the profile: the true octave. Nil
+    /// when nothing was heard in that search.
+    var unfoldedNote: Int?
+    /// The pitch the sound has, in Hz, searched over the same wide range.
+    var rawHz: Float?
     var confidence: Float
 }
 
@@ -57,11 +62,14 @@ final class ListenModel {
         }
     }
 
-    let profile = KeyboardProfile.yamahaPSSE30
-    let scripts: [TakeScript]
+    private(set) var profile: KeyboardProfile
+    private(set) var scripts: [TakeScript]
 
     private(set) var status = Status.idle
     private(set) var info: InputInfo?
+    /// The size of the blocks the microphone really delivers (from the last answer), in frames.
+    private(set) var deliveredFrames: Int?
+    private(set) var listening = ListeningState.paused
     private(set) var levelDB: Float = -120
     private(set) var lit: Lit?
     private(set) var lastHeardAt: Date?
@@ -85,21 +93,32 @@ final class ListenModel {
     var probe: RangeEnd?
     private(set) var rangeHeard: [RangeEnd: RangeHeard] = [:]
 
-    private let input: AudioInput
+    private let input: MicrophoneSession
     private let clock = FrameClock()
     private var clearTask: Task<Void, Never>?
     private var observer: UUID?
+    private var stateObserver: UUID?
     /// False once the screen that wanted the microphone has gone, even if it was still starting.
     private var wanted = false
 
-    init(input: AudioInput) {
-        let profile = KeyboardProfile.yamahaPSSE30
+    init(input: MicrophoneSession, profile: KeyboardProfile) {
+        self.profile = profile
         self.input = input
         scripts = RecordingGuide.takes(for: profile)
         voice = UserDefaults.standard.string(forKey: "voice") ?? profile.recommendedVoice
         let stored = UserDefaults.standard.integer(forKey: "distanceCm")
         distanceCm = stored == 0 ? 40 : stored
         loadSaved()
+    }
+
+    /// The keyboard's keys changed (the parent shifted the octave): the recording guide follows.
+    func setProfile(_ new: KeyboardProfile) {
+        guard new != profile else { return }
+        profile = new
+        scripts = RecordingGuide.takes(for: new)
+        saved = [:]
+        loadSaved()
+        forgetRangeCheck()
     }
 
     // MARK: Listening
@@ -120,6 +139,10 @@ final class ListenModel {
                 return
             }
             info = started
+            input.setWideSearch(true)
+            stateObserver = input.observeState { state in
+                DispatchQueue.main.async { MainActor.assumeIsolated { model.listening = state } }
+            }
             observer = input.observe(
                 onEvent: { event in
                     DispatchQueue.main.async { MainActor.assumeIsolated { model.handle(event) } }
@@ -140,7 +163,10 @@ final class ListenModel {
             return
         }
         if let observer { input.stopObserving(observer) }
+        if let stateObserver { input.stopObserving(stateObserver) }
         observer = nil
+        stateObserver = nil
+        input.setWideSearch(false)
         input.stop()
         status = .idle
     }
@@ -148,6 +174,7 @@ final class ListenModel {
     private func handle(_ live: LiveEvent) {
         let event = live.event
         let detection = event.analysis.detection
+        if live.blockFrames > 0 { deliveredFrames = live.blockFrames }
         if event.stage == .provisional {
             // Press-to-screen: from the attack reaching the microphone to the frame that shows it.
             let onset = live.onsetHostSeconds
@@ -172,7 +199,10 @@ final class ListenModel {
         }
         lastHeardAt = Date()
         if let probe, event.stage == .final, let detection {
-            rangeHeard[probe] = RangeHeard(note: detection.note, hz: detection.estimatedHz, confidence: detection.confidence)
+            let wideNote = live.wide?.detection?.note
+            rangeHeard[probe] = RangeHeard(
+                note: detection.note, unfoldedNote: wideNote, rawHz: live.wide?.pitchHz,
+                confidence: detection.confidence)
         }
         if let target, event.stage == .final {
             targetResult = event.analysis.expected(target)
@@ -187,6 +217,11 @@ final class ListenModel {
             guard !Task.isCancelled else { return }
             self?.lit = nil
         }
+    }
+
+    /// Tries to listen again after an interruption.
+    func retry() async {
+        if let problem = await input.restart() { status = .failed(problem) }
     }
 
     func forgetRangeCheck() {
@@ -219,7 +254,12 @@ final class ListenModel {
         for script in scripts {
             let wav = takesDirectory.appending(path: "\(script.id).wav")
             let json = takesDirectory.appending(path: "\(script.id).json")
-            if FileManager.default.fileExists(atPath: wav.path), FileManager.default.fileExists(atPath: json.path) {
+            // A take made with other keys (before the octave was shifted) is not this guide's.
+            let madeWith = (try? JSONDecoder().decode(TakeSidecar.self, from: Data(contentsOf: json)))?.lowestNote
+                ?? KeyboardProfile.yamahaPSSE30.lowestNote
+            if FileManager.default.fileExists(atPath: wav.path), FileManager.default.fileExists(atPath: json.path),
+                madeWith == profile.lowestNote
+            {
                 saved[script.id] = SavedTake(script: script, wav: wav, json: json, heard: 0)
             }
         }
@@ -262,7 +302,8 @@ final class ListenModel {
         let sidecar = TakeSidecar(
             profileId: profile.id, kind: take.script.kind, room: take.script.room, sampleRate: 48_000,
             voice: voice, distanceCm: distanceCm, presses: take.script.presses,
-            liveLatenciesMs: take.latenciesMs.map { ($0 * 10).rounded() / 10 })
+            liveLatenciesMs: take.latenciesMs.map { ($0 * 10).rounded() / 10 },
+            lowestNote: profile.lowestNote, highestNote: profile.highestNote)
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

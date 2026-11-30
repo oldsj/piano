@@ -29,11 +29,17 @@ ios/PianoKit/    Swift package that joins the two: the microphone (AVAudioEngine
   as a fallback; both can be used at once.
 - **The keyboard**: the screen keyboard is drawn from the one keyboard profile
   (`KeyboardProfile.yamahaPSSE30` in PitchKit): its 37 keys, mini proportions. The profile is
-  data, so more keyboards can follow; there is no picker yet. **Its range, F2 to F5, is not yet
-  confirmed** on the real keyboard: see the range check below.
+  data, so more keyboards can follow; there is no picker yet. **Its range is not yet confirmed**
+  on the real keyboard, and octave names are ambiguous: we number middle C as C4 (MIDI 60), so the
+  default F2 to F5 is MIDI 41 to 77, but Yamaha calls middle C "C3", so a manual's "F1" may be our
+  F2, and the real keyboard may be F3 to F6 (MIDI 53 to 89). The parent area settles it by ear (the
+  range check below). The profile's octave can be shifted there; the shift is stored on the iPad,
+  over the bundled profile, and the songs are moved by whole octaves to fit.
 - **For grown-ups** (the lock on the song screen; a sum has to be answered, it is not a password):
   - **Listening check**: the detected key, its confidence, the input level, latency, the iPad's
-    audio route, and a check of the lowest and highest key against the profile.
+    audio route, the size of the blocks the microphone really delivers, and a check of the lowest
+    and highest key: the pitch heard over a wide search (the true octave, not folded onto the
+    profile's keys), with "set as the lowest key" to move the profile by whole octaves.
   - **Recordings**: the recording guide and share sheet, for tuning the listening later with
     `pitch-eval`. Nothing is uploaded.
   - **Players**: rename, colour, world, clear progress.
@@ -104,11 +110,32 @@ Each take is a 48 kHz WAV and a JSON sidecar with the script (which keys were me
 pressed) and the delays the iPad measured live. Nothing is uploaded; the only way off the iPad is
 the share sheet you use. They can also be copied off over a cable from the Files app or Finder.
 
+### Listening robustness
+
+- The screen stays on while a song is open (the idle timer is held and given back when the song
+  ends or is left).
+- Listening survives interruptions: a call or Siri, the route changing (a headset plugged in), a
+  media-services reset, the engine's configuration changing, and the app going to the background
+  all stop the engine, and it is started again when the interruption ends. The play screen shows
+  a small pill: *Listening*, *Paused*, or *Not listening* with one tap to try again.
+- A key counts as a miss only when the detector heard a different key confidently and the sound
+  began like a key being struck (a sharp attack); noise and voices are ignored rather than blamed.
+  A key the detector accepts counts whatever its confidence. One press never satisfies two notes
+  in a row on the same key. All of that is `WaitRule` and `RepeatGate`; `pitch-eval` scores the
+  same `WaitRule`, and reports extra onsets per press.
+- Latency: measure it with a **Release** build (the **Piano (latency)** scheme runs one; PitchKit
+  is already optimised in Debug, the rest of the app is not). The listening check shows the block
+  size the audio hardware really delivers. If the input tap delivers blocks over 1 024 frames
+  (they are only a request), the app switches to an `AVAudioSinkNode`, which is called at the
+  hardware's own buffer size.
+
 Before the first take, try the **Listening check**: tap a key on the screen keyboard to set the key
 a game would be waiting for, play it and a different one, and see the detector's answer. Then use
-its **Range check**: press the lowest key and the highest key. If the app hears a different key
-than the profile says, check the keyboard's manual; if the real lowest key is not F2, change
-`lowestNote` and `highestNote` in `KeyboardProfile.yamahaPSSE30` (the game's keyboard follows).
+its **Range check**: press the lowest key and the highest key. If the app hears the same key an
+octave off, tap **Set ... as the lowest key**; the screen keyboard, the songs and the recording
+guide follow (each take's sidecar records the keys it was made with, and `pitch-eval` uses them).
+If it hears a different key altogether, check the keyboard's manual and the keyboard itself; the
+bundled profile is `KeyboardProfile.yamahaPSSE30`.
 
 ## Score the recordings (on the Mac)
 

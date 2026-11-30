@@ -1,5 +1,14 @@
 import Foundation
 
+/// Whether a live input is hearing the player right now.
+public enum ListeningStatus: Sendable, Equatable {
+    case listening
+    /// Interrupted (a call, Siri, the app in the background, a route change) and trying to come back.
+    case paused
+    /// Not listening, and why, in words a parent can use. The screen offers a retry.
+    case notListening(String)
+}
+
 /// A note source that has to be switched on and off, such as the microphone. The game starts it
 /// when a song opens and ends it when the song closes.
 public protocol LiveNoteInput: NoteInput {
@@ -7,6 +16,10 @@ public protocol LiveNoteInput: NoteInput {
     /// player; the on-screen keys keep working either way).
     @MainActor func begin() async -> String?
     @MainActor func end()
+    /// The status now and whenever it changes. Each call gives its own stream.
+    func statusUpdates() -> AsyncStream<ListeningStatus>
+    /// Tries to listen again (the retry on screen). Returns nil when it works, else why not.
+    @MainActor func retry() async -> String?
 }
 
 /// Several inputs as one: whichever has a note, the game hears it. The on-screen keyboard and the
