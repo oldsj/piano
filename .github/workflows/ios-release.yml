@@ -1,0 +1,29 @@
+name: iOS release
+
+# Archives Piano and uploads it to TestFlight. One-time setup: docs/testflight.md.
+#
+# The work is oldsj/workflows' reusable ios-testflight.yml, pinned by commit (the commit of its
+# v1.0.0 tag). Manual runs only: no push, tag or pull request trigger, so merging this file starts
+# nothing and a fork never reaches a secret. The called job runs in the `testflight` environment,
+# which holds the secrets and variables and requires approval, so every upload waits for the owner.
+#
+# Secrets (environment `testflight`): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID.
+# Variable (same environment, not secret): IOS_BUNDLE_ID, written to ios/Config/Local.xcconfig as
+# PIANO_BUNDLE_ID. Without them the run fails in its first step; it never finishes green
+# without an upload.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  testflight:
+    uses: oldsj/workflows/.github/workflows/ios-testflight.yml@a9ed111596d53e49034c147ab6f117a3e6d6ddc2 # v1.0.0
+    with:
+      project: Piano.xcodeproj
+      scheme: Piano
+      bundle-id-key: PIANO_BUNDLE_ID
+    # The environment's secrets reach the called workflow only this way.
+    secrets: inherit
