@@ -70,7 +70,7 @@ manual or the keyboard itself before the keyboard profile is fixed.
 | 1 | **Listening spike**: `PitchKit`, the test app, recording kit, measurements, go/no-go report | Cable install on one iPad, ~10 min of recordings |
 | 2 | **Playable v1, offline**: two profiles, one world each, Happy Birthday plus 4–6 songs, wait mode, stars | Cable installs on both iPads, a first try with the kids |
 | 3 | **Play-along and adaptive**: timing mode, early/late feedback, repeat the hard bars, speed up, "play next" suggestions, streaks and unlocks | A try with the kids |
-| 4 | **Backend, sync, parent editor**: Go API, Postgres, the web editor, deploy behind family-gateway | Infrastructure PR review, if you want one |
+| 4 | **Backend, sync, parent editor**: Go API, Postgres, the web editor, deploy on a home cluster, no public route | Infrastructure PR review, if you want one |
 | 5 | **Later, raised not built**: practice earns OpenCozy points; more keyboards including MIDI; chords; reading sheet music | Your call |
 
 ### Phase 2: playable v1 (on the iPads, offline)
@@ -127,8 +127,8 @@ manual or the keyboard itself before the keyboard profile is fixed.
   is reachable and pulls new songs. The Swift client is generated from the same OpenAPI contract.
 - **Device sign-in**: pair each iPad once from the parent web app (a short code), giving the
   iPad a device credential for its player. No passwords for the kids.
-- **Hosting**: in-cluster behind family-gateway (the kids' network reaches only that gateway),
-  no public route. Infrastructure PR: namespace, values, Argo app, DNS, pg-dump backups.
+- **Hosting**: self-hosted in a home cluster, reachable from the players' iPads on the home
+  network, no public route. Site-specific settings live outside this repo. Infrastructure PR: namespace, values, Argo app, DNS, pg-dump backups.
 
 ## Repo and privacy rules
 
