@@ -18,7 +18,9 @@ concurrency:
 
 jobs:
   publish:
+    # Off until the backend replaces the template's example (repository variable PUBLISH_BACKEND).
     if: >-
+      vars.PUBLISH_BACKEND == 'true' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository

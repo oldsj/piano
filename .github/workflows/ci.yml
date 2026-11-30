@@ -241,7 +241,10 @@ jobs:
     # Only main: buildkitd's API has no authentication, so a pull request's code never runs on a
     # runner that can reach it. `make image` builds the same Dockerfile locally. The browser job may
     # be skipped (E2E unset); any failed or cancelled need still blocks the image.
+    # Off until the backend replaces the template's example: set the repository variable
+    # PUBLISH_BACKEND=true to build and publish the image (and, through it, the chart).
     if: >-
+      vars.PUBLISH_BACKEND == 'true' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       !cancelled() && !contains(needs.*.result, 'failure')
     runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}

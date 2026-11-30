@@ -62,7 +62,7 @@ public struct WorldTheme: Sendable {
 
     /// Sci-fi armour and a ring-world: deep blues, teal and orange glows.
     public static let starforge = WorldTheme(
-        id: .starforge, name: "Starforge", tagline: "Suit up. The ring is waiting.",
+        id: .starforge, name: "Starforge", tagline: "Chart a course. The stars are waiting.",
         songNoun: "mission", songNounPlural: "missions", finishedTitle: "Mission complete",
         backgroundTop: Color(hex: 0x030814), backgroundBottom: Color(hex: 0x0B2C4D),
         surface: Color(hex: 0x0A1F38, opacity: 0.82), surfaceStroke: Color(hex: 0x2FD0C0, opacity: 0.7),
