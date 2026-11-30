@@ -38,6 +38,11 @@ schemes:
         Piano: all
     run:
       config: Debug
+    # `xcodebuild test -scheme Piano` runs the screenshot test (ios-screenshots.yml).
+    test:
+      config: Debug
+      targets:
+        - PianoUITests
     profile:
       config: Release
     archive:
@@ -103,14 +108,3 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PIANO_BUNDLE_ID).uitests
         GENERATE_INFOPLIST_FILE: YES
-
-# An explicit scheme so `xcodebuild test -scheme Piano` runs the screenshot test; building
-# the scheme works as before.
-schemes:
-  Piano:
-    build:
-      targets:
-        Piano: all
-    test:
-      targets:
-        - PianoUITests
