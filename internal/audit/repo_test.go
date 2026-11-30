@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -65,6 +66,15 @@ var (
 	pinnedSHA = regexp.MustCompile(`@[a-f0-9]{40}$`)
 )
 
+// writeScopes are the scopes a job may ask `write` for in any workflow. extraWriteScopes are
+// the ones a single workflow may ask for on top: ios-screenshots.yml pushes the images to
+// the ci-screenshots branch (contents) and posts them in a pull request comment (pull-requests).
+// Every workflow's default token stays `contents: read`.
+var (
+	writeScopes      = []string{"packages", "security-events", "id-token", "attestations"}
+	extraWriteScopes = map[string][]string{"ios-screenshots.yml": {"contents", "pull-requests"}}
+)
+
 // Workflows: third-party actions pinned by commit, and a read-only token unless a job says more.
 func TestWorkflows(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(root, ".github/workflows/*.yml"))
@@ -92,7 +102,7 @@ func TestWorkflows(t *testing.T) {
 			t.Errorf("%s: a checkout keeps its credentials", base)
 		}
 		for _, w := range regexp.MustCompile(`(?m)^\s+([a-z-]+): write$`).FindAllStringSubmatch(wf, -1) {
-			if w[1] != "packages" && w[1] != "security-events" && w[1] != "id-token" && w[1] != "attestations" {
+			if !slices.Contains(writeScopes, w[1]) && !slices.Contains(extraWriteScopes[base], w[1]) {
 				t.Errorf("%s: a job asks for %s: write", base, w[1])
 			}
 		}

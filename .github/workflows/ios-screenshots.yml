@@ -1,0 +1,208 @@
+name: iOS screenshots
+
+# Piano in the iPad simulator: a screenshot of each screen, uploaded as an artifact and shown on
+# the pull request. Its own file, apart from ios.yml, because this job writes (the ci-screenshots
+# branch and a PR comment) and ios.yml is also called read-only by the release workflow.
+# GitHub-hosted macOS only; a fork's pull request gets a read-only token, and the publishing step
+# skips it.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-screenshots.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-screenshots.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The evidence for an iOS change: Piano run in the simulator, a screenshot of each screen,
+  # posted on the pull request and uploaded as the `piano-screenshots` artifact. An iOS-facing
+  # change counts as verified only with these screenshots from its CI run.
+  screenshots:
+    name: Piano in the simulator (screenshots)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    # Only this job may write: the screenshot branch and the PR comment. The workflow stays read-only.
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      SIM_DEVICE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-16GB
+      SIM_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the newest Xcode
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$latest/Contents/Developer"
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcrun simctl list devices available
+      # Pinned and checksum-verified, the same release as ios.yml and the TestFlight workflow.
+      - name: Install XcodeGen
+        env:
+          XCODEGEN_VERSION: 2.48.0
+          XCODEGEN_SHA256: 620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Generate the project and read the app's bundle ID
+        working-directory: ios
+        run: |
+          xcodegen generate
+          # From the build, not typed here: the microphone grant must follow a changed ID.
+          bundle_id=$(xcodebuild -project Piano.xcodeproj -target Piano -configuration Debug \
+            -sdk iphonesimulator -showBuildSettings -json |
+            jq -r '.[0].buildSettings.PRODUCT_BUNDLE_IDENTIFIER')
+          case "$bundle_id" in
+            ""|null|*'$'*) echo "::error::could not read Piano's bundle ID (got '$bundle_id')"; exit 1 ;;
+          esac
+          echo "BUNDLE_ID=$bundle_id" >> "$GITHUB_ENV"
+          echo "::notice title=bundle id::$bundle_id"
+      - name: Boot the pinned simulator and grant the microphone
+        run: |
+          # Surface what the image has as annotations (one line each), in case the pin is missing.
+          note() { echo "::notice title=$1::$(printf '%s' "$2" | tr '\n' ';')"; }
+          note runtimes "$(xcrun simctl list runtimes available)"
+          # The runtime is pinned. If the image no longer has it, fail and list what it has.
+          available=$(xcrun simctl list runtimes available -j | jq -r '.runtimes[].identifier')
+          if ! printf '%s\n' "$available" | grep -qxF "$SIM_RUNTIME"; then
+            echo "::error title=runtime missing::$SIM_RUNTIME is not on this image; available: $(printf '%s' "$available" | tr '\n' ' ')"
+            exit 1
+          fi
+          note chosen "$SIM_DEVICE_TYPE on $SIM_RUNTIME"
+          udid=$(xcrun simctl create "Piano CI" "$SIM_DEVICE_TYPE" "$SIM_RUNTIME") || {
+            echo "::error::could not create $SIM_DEVICE_TYPE on $SIM_RUNTIME"; exit 1; }
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          # Granted up front so the screenshots show the app, not a permission prompt.
+          xcrun simctl privacy "$udid" grant microphone "$BUNDLE_ID"
+      - name: Run the screenshot test
+        working-directory: ios
+        run: |
+          xcodegen generate
+          set -o pipefail
+          xcodebuild test -project Piano.xcodeproj -scheme Piano \
+            -destination "id=$SIM_UDID" \
+            -resultBundlePath "$RUNNER_TEMP/screenshots.xcresult" \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" || {
+              # The first errors, as annotations: the log itself is long.
+              grep -E "error:|TEST FAILED|BUILD FAILED" "$RUNNER_TEMP/xcodebuild.log" | head -8 |
+                while IFS= read -r line; do echo "::error::${line:0:400}"; done
+              exit 1
+            }
+      - name: Export the screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          test -d "$RUNNER_TEMP/screenshots.xcresult" || { echo "::error::the test run left no .xcresult"; exit 1; }
+          xcrun xcresulttool export attachments \
+            --path "$RUNNER_TEMP/screenshots.xcresult" \
+            --output-path "$RUNNER_TEMP/screenshots"
+          # Name each file after its attachment ("01-first-launch.png"), where the manifest allows.
+          manifest="$RUNNER_TEMP/screenshots/manifest.json"
+          jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' "$manifest" |
+            while IFS=$'\t' read -r file name; do
+              mv "$RUNNER_TEMP/screenshots/$file" "$RUNNER_TEMP/screenshots/${name%%_*}.${file##*.}" || true
+            done || true
+          ls -l "$RUNNER_TEMP/screenshots"
+      - name: Upload the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: piano-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: error
+          retention-days: 30
+      # The same images, inline: pushed to the `ci-screenshots` branch and shown in a sticky PR
+      # comment and the job summary. The blob URL with ?raw=true renders for signed-in viewers of
+      # a private repository as well as a public one (raw.githubusercontent.com does not).
+      # Skipped for a fork's pull request (no write token) and for Dependabot (read-only token).
+      - name: Publish the screenshots to the ci-screenshots branch
+        if: ${{ success() && (github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          short=${HEAD_SHA:0:7}
+          if [ -n "$PR_NUMBER" ]; then dir="pr-$PR_NUMBER/$short"; else dir="main/$short"; fi
+          shots="$RUNNER_TEMP/screenshots"
+          # The numbered ones: 01-first-launch.png and so on.
+          names=$(cd "$shots" && ls [0-9][0-9]-*.png)
+          [ -n "$names" ] || { echo "::error::the test left no numbered screenshots"; exit 1; }
+
+          # A clone of the branch apart from the checkout; a lost push race is fetched and redone.
+          work=$(mktemp -d)
+          cd "$work"
+          git init -q
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          for attempt in 1 2 3 4 5; do
+            if git ls-remote --exit-code --heads origin ci-screenshots >/dev/null 2>&1; then
+              git fetch -q --depth=1 origin ci-screenshots
+              git checkout -q -B ci-screenshots FETCH_HEAD
+            else
+              git checkout -q --orphan ci-screenshots
+            fi
+            mkdir -p "$dir"
+            for n in $names; do cp "$shots/$n" "$dir/$n"; done
+            git add "$dir"
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Piano screenshots for $dir" -m "Run: $RUN_URL"
+            if git push -q origin ci-screenshots; then pushed=1; break; fi
+            sleep $((attempt * 3))
+          done
+          [ "${pushed:-}" = 1 ] || { echo "::error::could not push to ci-screenshots"; exit 1; }
+
+          base="https://github.com/${REPO}/blob/ci-screenshots/${dir}"
+          {
+            echo "<!-- piano-screenshots -->"
+            echo "### Piano in the iOS Simulator"
+            echo
+            echo "Head \`$short\` · [run]($RUN_URL) · \`${SIM_DEVICE_TYPE#com.apple.CoreSimulator.SimDeviceType.}\` on \`${SIM_RUNTIME#com.apple.CoreSimulator.SimRuntime.}\` · landscape"
+            for n in $names; do
+              echo
+              echo "**${n%.png}**"
+              echo
+              echo "<img src=\"$base/$n?raw=true\" alt=\"${n%.png}\" width=\"640\">"
+            done
+          } > "$RUNNER_TEMP/screenshots.md"
+          cat "$RUNNER_TEMP/screenshots.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "paths: $(for n in $names; do printf '%s/%s ' "$dir" "$n"; done)"
+      - name: Comment the screenshots on the pull request
+        if: ${{ success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # One sticky comment, found by its hidden marker and edited in place on every push.
+          # The first version of this comment was marked pitchlab-screenshots: it is taken over,
+          # not duplicated.
+          id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | test("^<!-- (pitchlab|piano)-screenshots -->"))) | .id' | head -1)
+          if [ -n "$id" ]; then
+            url=$(gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/screenshots.md" --jq .html_url)
+          else
+            url=$(gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@"$RUNNER_TEMP/screenshots.md" --jq .html_url)
+          fi
+          echo "::notice title=screenshots comment::$url"
