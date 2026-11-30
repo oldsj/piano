@@ -15,15 +15,14 @@ swift run --package-path ios/GameKit gamekit-preview --render shots/  # PNGs of 
 
 | | |
 |-|-|
-| `Input/` | `NoteInput`: an async stream of `NoteEvent`s, plus `expect(_:)` so wait mode can say which note it is waiting for (a listening input answers "was it that one?", which is far easier than "which note?"). `TouchNoteInput` is the on-screen keyboard; `ScriptedNoteInput` drives tests. The microphone adapter over PitchKit comes later and conforms to the same protocol. |
+| `Input/` | `NoteInput`: an async stream of `NoteEvent`s, plus `expect(_:)` so wait mode can say which note it is waiting for (a listening input answers "was it that one?", which is far easier than "which note?"). `TouchNoteInput` is the on-screen keyboard; `ScriptedNoteInput` drives tests. `LiveNoteInput` is one that must be started and stopped (the microphone); `CombinedNoteInput` merges inputs. The microphone adapter over PitchKit is `PianoKit`'s `MicrophoneNoteInput`: GameKit never imports PitchKit. |
 | `Keyboard/` | `KeyboardRange` (the **only** place the first keyboard's F2–F5, MIDI 41–77, is written; it is unverified), `KeyboardLayout` (geometry), `KeyboardView` (highlights, note names, sticker marks, multi-touch). |
 | `Song/` | The versioned JSON format, `SongValidator`, and the bundled songs (`Resources/Songs/*.json`). |
 | `Engine/` | `WaitModeEngine` (pure logic), `WaitModeSession` (engine + input + what the screen shows), `GameText` (every sentence the game says). |
 | `Lane/` | `NoteLaneView`: one `Canvas` in a `TimelineView(.animation)`, so it redraws once per display frame. `LanePlayhead` eases the notes to a stop on each one. |
 | `Players/` | `Player` (id, name, colour, world, progress) and `PlayerStore` (one JSON file; works offline). Names and colours are typed in on the device. |
 | `Worlds/`, `Screens/` | Starforge (sci-fi armour, a ring-world) and Frostspire (an ice castle), drawn in code; the song list, play screen, setup and the root view. |
-| `Preview/` | Made-up players and fixed screens (`DemoScene`) for screenshots. Not used by the game. |
-| `Example/` | A small app (`xcodegen generate`, then open `GameKitExample.xcodeproj`) to run it in the simulator. `-scene starforge-wait-mode-hint` opens one fixed screen. |
+| `Preview/` | Made-up players and fixed screens (`DemoScene`) for screenshots; the Piano app's debug builds open them with `-scene`. Not used by the game. |
 
 ## Song format (version 1)
 

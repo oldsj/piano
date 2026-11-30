@@ -1,16 +1,44 @@
-# ios/: the listening spike
+# ios/: the Piano app
 
-Can an iPad hear a Yamaha Remie PSS-E30 (37 mini keys, F to F, small built-in speaker, no MIDI)
-well enough to run a piano game? This folder holds what answers that, as in `docs/plan.md`
-("The one big risk: listening"). Nothing here is the game.
+One iPad app, **Piano**, tailored for now to the Yamaha Remie PSS-E30 (37 mini keys, F to F, small
+built-in speaker, no MIDI). It listens to the keyboard through the iPad's microphone and runs a
+piano game: songs in two worlds, wait mode, stars. Plans and phases are in `docs/plan.md`.
 
 ```text
+ios/project.yml  XcodeGen project: one target, Piano (iPad, iPadOS 26). Piano.xcodeproj is generated
+                 and gitignored.
+ios/Config/      Piano.xcconfig (public-safe placeholders); Local.xcconfig (yours, gitignored)
+ios/Piano/       The app: first-launch screen, the parent area (listening check, recordings,
+                 players), and the glue. App code only; the logic lives in the packages
+ios/GameKit/     Swift package: the game (songs, wait mode, keyboard, note lane, players, worlds).
+                 Never imports PitchKit. See its README
 ios/PitchKit/    Swift package, no dependencies: the detector, the keyboard profile, the recording
                  guide, and `pitch-eval`, the Mac tool that scores recordings
-ios/PitchLab/    The iPad test app: live view and a recording guide
-ios/project.yml  XcodeGen project for PitchLab (Piano.xcodeproj is generated and gitignored)
-ios/Config/      Piano.xcconfig (public-safe placeholders); Local.xcconfig (yours, gitignored)
+ios/PianoKit/    Swift package that joins the two: the microphone (AVAudioEngine) and the adapter
+                 from the detector's answers to the game's notes
 ```
+
+## What the app does
+
+- **First launch**: says which voice to pick on the keyboard, where to stand the iPad (about 40 cm
+  from the speaker, tilted to the player), and asks for the microphone. Then the players are made
+  (names and colours typed in on the iPad; nothing personal is in the code).
+- **Playing**: wait mode. The song stops on each note until the right key is heard. The game tells
+  the detector which key it expects, so it only has to answer "was that one it?", which is far
+  easier than "which key was that?". The on-screen keyboard works as well, in the Simulator and
+  as a fallback; both can be used at once.
+- **The keyboard**: the screen keyboard is drawn from the one keyboard profile
+  (`KeyboardProfile.yamahaPSSE30` in PitchKit): its 37 keys, mini proportions. The profile is
+  data, so more keyboards can follow; there is no picker yet. **Its range, F2 to F5, is not yet
+  confirmed** on the real keyboard: see the range check below.
+- **For grown-ups** (the lock on the song screen; a sum has to be answered, it is not a password):
+  - **Listening check**: the detected key, its confidence, the input level, latency, the iPad's
+    audio route, and a check of the lowest and highest key against the profile.
+  - **Recordings**: the recording guide and share sheet, for tuning the listening later with
+    `pitch-eval`. Nothing is uploaded.
+  - **Players**: rename, colour, world, clear progress.
+- **Privacy**: no network calls and no analytics. Audio is analysed on the iPad and kept only when a
+  grown-up records a take; the share sheet is the only way a recording leaves it.
 
 ## How the detector works
 
@@ -30,29 +58,39 @@ same code (`StreamingListener`).
 Each press is answered twice: a first guess about 60 ms after the attack, and a settled answer
 about 150 ms after it.
 
-## Run the tests
-
-```bash
-cd ios/PitchKit && swift test
-```
-
-## Run PitchLab on an iPad (a parent, with a cable)
+## Install it on an iPad (a parent, with a cable)
 
 Needs a Mac with Xcode 26 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 1. `cp ios/Config/Local.xcconfig.example ios/Config/Local.xcconfig` and put in your own team ID and
-   a bundle ID of your own. That file is gitignored; do not commit it.
+   a bundle ID of your own (`PIANO_BUNDLE_ID`). That file is gitignored; do not commit it.
 2. `cd ios && xcodegen generate && open Piano.xcodeproj`.
-3. Plug the iPad in, pick it as the run destination, run the `PitchLab` scheme (Xcode will ask to
+3. Plug the iPad in, pick it as the run destination, and run the `Piano` scheme (Xcode will ask to
    trust the developer on the iPad the first time: Settings > General > VPN & Device Management).
-4. Allow the microphone.
+4. Allow the microphone when the app asks.
 
-The Simulator cannot run it (it has no microphone path); the app says so.
+The Simulator runs everything except listening (it has no microphone path; the app says so). Use
+the on-screen keys there. A debug build opens one fixed screen from a launch argument, for
+screenshots: `-scene starforge-wait-mode-hint` (see `DemoScene` in GameKit) or
+`-screen intro|gate|parent|listening|players|recordings`.
+
+## Run the tests
+
+```bash
+cd ios/GameKit && swift test    # songs, wait mode, keyboard, players
+cd ios/PitchKit && swift test   # the detector, on synthetic keyboard sounds
+cd ios/PianoKit && swift test   # the microphone bridge and the gate
+```
+
+CI (`.github/workflows/ios.yml`, GitHub-hosted macOS) runs all three and builds `Piano` for the
+simulator without signing.
 
 ## Make the recordings (about 10 to 15 minutes)
 
-1. Open the **Record** tab. Check the voice (default "Piano") against the keyboard, and the
-   distance. Stand the iPad where a child would have it when playing; keep it there for every take.
+They are in the app, in the parent area: the lock on the song screen, answer the sum, **Recordings**.
+
+1. Check the voice (default "Piano") against the keyboard, and the distance. Stand the iPad where a
+   child would have it when playing; keep it there for every take.
 2. Do the five takes under **Quiet room**: every key slowly (37 presses), a C scale, Happy
    Birthday, a few wrong notes (the app says which key to press instead of the one a game would be
    waiting for) and a few two-key accidents. Press **Start recording**, play what the screen
@@ -63,12 +101,13 @@ The Simulator cannot run it (it has no microphone path); the app says so.
 
 Each take is a 48 kHz WAV and a JSON sidecar with the script (which keys were meant to be
 pressed) and the delays the iPad measured live. Nothing is uploaded; the only way off the iPad is
-the share sheet you use.
+the share sheet you use. They can also be copied off over a cable from the Files app or Finder.
 
-Before the first take, also try the **Live** tab: tap a key on the screen keyboard to set the key
-a game would be waiting for, play it and a different one, and see the detector's answer. And
-check the lowest key against the screen: if the keyboard's lowest key is not F2 the profile
-(`KeyboardProfile.yamahaPSSE30`) needs correcting first.
+Before the first take, try the **Listening check**: tap a key on the screen keyboard to set the key
+a game would be waiting for, play it and a different one, and see the detector's answer. Then use
+its **Range check**: press the lowest key and the highest key. If the app hears a different key
+than the profile says, check the keyboard's manual; if the real lowest key is not F2, change
+`lowestNote` and `highestNote` in `KeyboardProfile.yamahaPSSE30` (the game's keyboard follows).
 
 ## Score the recordings (on the Mac)
 
