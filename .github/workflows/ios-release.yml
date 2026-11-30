@@ -19,7 +19,12 @@ permissions:
   contents: read
 
 jobs:
+  # The release commit's own tests and simulator build must pass before anything is uploaded.
+  checks:
+    uses: ./.github/workflows/ios.yml
+
   testflight:
+    needs: checks
     uses: oldsj/workflows/.github/workflows/ios-testflight.yml@a9ed111596d53e49034c147ab6f117a3e6d6ddc2 # v1.0.0
     with:
       project: Piano.xcodeproj

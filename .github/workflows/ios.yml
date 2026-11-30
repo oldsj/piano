@@ -17,6 +17,8 @@ on:
       - "ios/**"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
+  # ios-release.yml runs these checks on the release commit before it may upload.
+  workflow_call:
 
 permissions:
   contents: read
@@ -52,8 +54,17 @@ jobs:
       - name: PianoKit tests (the microphone bridge on synthetic keyboard sounds, the gate)
         working-directory: ios/PianoKit
         run: swift test
+      # Pinned and checksum-verified, the same release as oldsj/workflows' ios-testflight.yml.
       - name: Install XcodeGen
-        run: brew install xcodegen
+        env:
+          XCODEGEN_VERSION: 2.48.0
+          XCODEGEN_SHA256: 620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Build Piano for the simulator, without signing
         working-directory: ios
         run: |
